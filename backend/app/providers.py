@@ -201,17 +201,23 @@ class GeminiProvider:
             self._client = genai.Client(api_key=self._api_key)
         return self._client
 
+    _MAX_EMBED_BATCH_SIZE = 100
+
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
         client = self._get_client()
-        response = client.models.embed_content(
-            model=self._embedding_model,
-            contents=cast(genai_types.ContentListUnion, texts),
-            config=genai_types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT"),
-        )
-        embeddings = response.embeddings or []
-        return [list(item.values or []) for item in embeddings]
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), self._MAX_EMBED_BATCH_SIZE):
+            batch = texts[start : start + self._MAX_EMBED_BATCH_SIZE]
+            response = client.models.embed_content(
+                model=self._embedding_model,
+                contents=cast(genai_types.ContentListUnion, batch),
+                config=genai_types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT"),
+            )
+            embeddings = response.embeddings or []
+            vectors.extend(list(item.values or []) for item in embeddings)
+        return vectors
 
     def embed_query(self, query: str) -> list[float]:
         client = self._get_client()
