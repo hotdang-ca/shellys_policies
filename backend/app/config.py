@@ -14,4 +14,20 @@ class Settings(BaseSettings):
 
     qdrant_url: str = "http://localhost:6333"
     qdrant_api_key: str | None = None
+    qdrant_collection: str = "policy_passages"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    policies_dir: Path = REPO_ROOT / "data" / "sample_policies"
+
+    gemini_api_key: str = ""
+    gemini_chat_model: str = "gemini-2.5-flash"
+    gemini_embedding_model: str = "text-embedding-004"
+
+    passage_max_chars: int = 1200
+    passage_overlap_chars: int = 150
+    retrieval_top_k: int = 6
+
+    def resolved_policies_dir(self) -> Path:
+        if self.policies_dir.is_absolute():
+            return self.policies_dir.resolve()
+        return (REPO_ROOT / "backend" / self.policies_dir).resolve()

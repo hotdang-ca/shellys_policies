@@ -1,11 +1,16 @@
-from typing import Any, Protocol
+from pathlib import Path
+from typing import Any, Protocol, cast
 
-from fastapi import FastAPI, status
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from qdrant_client import QdrantClient
 
+from app.chat import ChatService
 from app.config import Settings
+from app.models import ChatRequest
+from app.providers import GeminiProvider, LLMProvider, SparseBM25Encoder, SparseEncoder
+from app.qdrant_store import PolicyVectorStore, QdrantVectorClient
 
 
 class QdrantHealthClient(Protocol):
@@ -21,12 +26,60 @@ def _build_qdrant_client(settings: Settings) -> QdrantClient:
     )
 
 
+def _resolve_safe_policy_pdf(policies_dir: Path, filename: str) -> Path:
+    base_dir = policies_dir.resolve()
+    if not filename or "/" in filename or "\\" in filename or ".." in filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid Policy Document filename.",
+        )
+    candidate = (base_dir / filename).resolve()
+    if not candidate.is_relative_to(base_dir) or candidate.parent != base_dir:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid Policy Document path.",
+        )
+    if candidate.suffix.lower() != ".pdf":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported Policy Document format.",
+        )
+    if not candidate.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Policy Document not found.",
+        )
+    return candidate
+
+
 def create_app(
     settings: Settings | None = None,
     qdrant_client: QdrantHealthClient | None = None,
+    llm_provider: LLMProvider | None = None,
+    sparse_encoder: SparseEncoder | None = None,
 ) -> FastAPI:
     app_settings = settings or Settings()
     client: QdrantHealthClient = qdrant_client or _build_qdrant_client(app_settings)
+    provider: LLMProvider = llm_provider or GeminiProvider(
+        api_key=app_settings.gemini_api_key,
+        chat_model=app_settings.gemini_chat_model,
+        embedding_model=app_settings.gemini_embedding_model,
+    )
+    sparse_holder: list[SparseEncoder] = [sparse_encoder] if sparse_encoder is not None else []
+
+    def _get_chat_service() -> ChatService:
+        if not sparse_holder:
+            sparse_holder.append(SparseBM25Encoder())
+        store = PolicyVectorStore(
+            cast(QdrantVectorClient, client),
+            app_settings.qdrant_collection,
+        )
+        return ChatService(
+            settings=app_settings,
+            store=store,
+            llm_provider=provider,
+            sparse_encoder=sparse_holder[0],
+        )
 
     app = FastAPI(
         title="Shelly's Policies API",
@@ -69,6 +122,27 @@ def create_app(
                     "collections_count": collections_count,
                 },
             },
+        )
+
+    @app.post("/api/chat")
+    def chat(request: ChatRequest) -> StreamingResponse:
+        chat_service = _get_chat_service()
+        return StreamingResponse(
+            chat_service.stream_chat(request),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @app.get("/api/policies/documents/{filename:path}")
+    def get_policy_document(filename: str) -> FileResponse:
+        pdf_path = _resolve_safe_policy_pdf(app_settings.resolved_policies_dir(), filename)
+        return FileResponse(
+            path=pdf_path,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="{pdf_path.name}"'},
         )
 
     return app

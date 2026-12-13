@@ -1,6 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
+import { type Citation, streamChatQuestion } from "./api/chat";
 import { type SystemHealthState, fetchSystemHealth } from "./api/health";
+import { CitationCard } from "./components/CitationCard";
+import { CitationText } from "./components/CitationText";
+
+interface ChatTurn {
+  question: string;
+  answer: string;
+  citations: Citation[];
+  status: "retrieving" | "streaming" | "complete" | "error";
+  errorMessage: string | null;
+}
 
 function StatusBadge({
   label,
@@ -38,6 +55,15 @@ function StatusBadge({
 
 export default function App() {
   const [health, setHealth] = useState<SystemHealthState>({ kind: "loading" });
+  const [questionInput, setQuestionInput] = useState("");
+  const [turn, setTurn] = useState<ChatTurn | null>(null);
+  const [expandedCitations, setExpandedCitations] = useState<Set<number>>(
+    () => new Set(),
+  );
+  const [highlightedCitation, setHighlightedCitation] = useState<number | null>(
+    null,
+  );
+  const chatAbortRef = useRef<AbortController | null>(null);
 
   const checkHealth = useCallback(async (signal?: AbortSignal) => {
     setHealth({ kind: "loading" });
@@ -55,8 +81,129 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     void checkHealth(controller.signal);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      chatAbortRef.current?.abort();
+    };
   }, [checkHealth]);
+
+  const handleSelectCitation = useCallback((index: number) => {
+    setExpandedCitations((prev) => {
+      const next = new Set(prev);
+      next.add(index);
+      return next;
+    });
+    setHighlightedCitation(index);
+    const card = document.getElementById(`citation-card-${index}`);
+    if (card && typeof card.scrollIntoView === "function") {
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, []);
+
+  const handleToggleCitation = useCallback(
+    (index: number, nextOpen: boolean) => {
+      setExpandedCitations((prev) => {
+        const next = new Set(prev);
+        if (nextOpen) {
+          next.add(index);
+        } else {
+          next.delete(index);
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = questionInput.trim();
+    if (!trimmed) {
+      return;
+    }
+
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+
+    setExpandedCitations(new Set());
+    setHighlightedCitation(null);
+    setTurn({
+      question: trimmed,
+      answer: "",
+      citations: [],
+      status: "retrieving",
+      errorMessage: null,
+    });
+    setQuestionInput("");
+
+    try {
+      await streamChatQuestion(
+        [{ role: "user", content: trimmed }],
+        {
+          onMeta: (meta) => {
+            setTurn((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    citations: meta.citations,
+                    status: "streaming",
+                  }
+                : prev,
+            );
+          },
+          onToken: (text) => {
+            setTurn((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    answer: prev.answer + text,
+                    status: "streaming",
+                  }
+                : prev,
+            );
+          },
+          onDone: () => {
+            setTurn((prev) =>
+              prev && prev.status !== "error"
+                ? { ...prev, status: "complete" }
+                : prev,
+            );
+          },
+          onError: (message) => {
+            setTurn((prev) =>
+              prev ? { ...prev, status: "error", errorMessage: message } : prev,
+            );
+          },
+        },
+        controller.signal,
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      setTurn((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: "error",
+              errorMessage:
+                "Unable to reach the policy assistant. Please check that the backend is running and try again.",
+            }
+          : prev,
+      );
+    }
+  };
+
+  const isBusy = turn?.status === "retrieving" || turn?.status === "streaming";
+  const hasReferencedCitation =
+    turn?.citations.some((citation) =>
+      turn.answer.includes(`[${citation.index}]`),
+    ) ?? false;
+  const showCitations =
+    turn !== null &&
+    turn.citations.length > 0 &&
+    (turn.status !== "complete" || hasReferencedCitation);
 
   return (
     <div className="min-h-screen bg-cream text-cedar-950 flex flex-col">
@@ -104,50 +251,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-6 py-10">
-        <section className="rounded-2xl border border-linen bg-parchment/60 p-8 shadow-xs">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sage-700">
-            Workplace Policy Assistant
-          </p>
-          <h2 className="mt-2 text-2xl font-medium text-cedar-900 sm:text-3xl">
-            Grounded answers from our Policy Documents, cited to the page.
-          </h2>
-          <p className="mt-3 max-w-2xl text-base leading-relaxed text-cedar-700">
-            Ask plain-language questions about scheduling, time-off notice,
-            kitchen food safety, or opening and closing procedures. Every answer
-            cites the exact Policy Passages supporting it and flags conflicting
-            rules for management confirmation.
-          </p>
-
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
-            <div className="rounded-xl border border-linen bg-cream p-4">
-              <h3 className="text-sm font-semibold text-cedar-900">
-                Policy Documents
-              </h3>
-              <p className="mt-1 text-sm text-cedar-700">
-                Indexed into Qdrant with hybrid dense and keyword retrieval.
-              </p>
-            </div>
-            <div className="rounded-xl border border-linen bg-cream p-4">
-              <h3 className="text-sm font-semibold text-cedar-900">
-                Policy Passages
-              </h3>
-              <p className="mt-1 text-sm text-cedar-700">
-                Section-aware excerpts preserving headings and page numbers.
-              </p>
-            </div>
-            <div className="rounded-xl border border-linen bg-cream p-4">
-              <h3 className="text-sm font-semibold text-cedar-900">
-                Verifiable Citations
-              </h3>
-              <p className="mt-1 text-sm text-cedar-700">
-                Inline numbered Citations tied directly to the underlying Policy
-                Document.
-              </p>
-            </div>
-          </div>
-        </section>
-
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-8">
         {health.kind === "degraded" && (
           <section
             aria-label="Service diagnostics"
@@ -171,6 +275,137 @@ export default function App() {
             Start the FastAPI service on port 8000 and click Recheck.
           </section>
         )}
+
+        {!turn && (
+          <section className="rounded-2xl border border-linen bg-parchment/60 p-7 shadow-xs">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sage-700">
+              Workplace Policy Assistant
+            </p>
+            <h2 className="mt-2 text-2xl font-medium text-cedar-900 sm:text-3xl">
+              Grounded answers from our Policy Documents, cited to the page.
+            </h2>
+            <p className="mt-3 max-w-2xl text-base leading-relaxed text-cedar-700">
+              Ask plain-language questions about scheduling, time-off notice,
+              kitchen food safety, or opening and closing procedures. Every
+              answer cites the exact Policy Passages supporting it and flags
+              conflicting rules for management confirmation.
+            </p>
+          </section>
+        )}
+
+        {turn && (
+          <section
+            aria-label="Policy conversation"
+            className="flex flex-col gap-5"
+          >
+            <div className="self-end rounded-2xl border border-cedar-200 bg-parchment px-5 py-3.5 text-base text-cedar-950 shadow-xs sm:max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-cedar-500">
+                Your Question
+              </p>
+              <p className="mt-1">{turn.question}</p>
+            </div>
+
+            <article
+              aria-live="polite"
+              className="rounded-2xl border border-linen bg-parchment/50 p-6 shadow-xs"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sage-700">
+                  Policy Assistant
+                </p>
+                {turn.status === "retrieving" && (
+                  <span className="text-xs font-medium text-cedar-500">
+                    Searching Policy Passages...
+                  </span>
+                )}
+                {turn.status === "streaming" && (
+                  <span className="text-xs font-medium text-sage-700">
+                    Streaming grounded answer...
+                  </span>
+                )}
+              </div>
+
+              {turn.errorMessage && (
+                <div
+                  role="alert"
+                  className="mt-4 rounded-xl border border-terracotta-200 bg-terracotta-50 px-4 py-3 text-sm text-terracotta-700"
+                >
+                  {turn.errorMessage}
+                </div>
+              )}
+
+              {turn.answer && (
+                <div className="mt-3">
+                  <CitationText
+                    text={turn.answer}
+                    citations={turn.citations}
+                    highlightedCitationIndex={highlightedCitation}
+                    onSelectCitation={handleSelectCitation}
+                  />
+                </div>
+              )}
+
+              {showCitations && (
+                <section
+                  aria-labelledby="citations-heading"
+                  className="mt-6 border-t border-linen pt-5"
+                >
+                  <h2
+                    id="citations-heading"
+                    className="text-sm font-semibold text-cedar-900"
+                  >
+                    Citations ({turn.citations.length})
+                  </h2>
+                  <p className="mt-1 text-xs text-cedar-500">
+                    Select an inline Citation marker or expand any card below to
+                    inspect the exact Policy Passage.
+                  </p>
+                  <div className="mt-3 flex flex-col gap-2.5">
+                    {turn.citations.map((citation) => (
+                      <CitationCard
+                        key={citation.index}
+                        citation={citation}
+                        isExpanded={expandedCitations.has(citation.index)}
+                        isHighlighted={highlightedCitation === citation.index}
+                        onToggle={handleToggleCitation}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </article>
+          </section>
+        )}
+
+        <form
+          onSubmit={(event) => void handleSubmit(event)}
+          className="mt-auto rounded-2xl border border-linen bg-parchment/70 p-4 shadow-xs"
+        >
+          <label
+            htmlFor="policy-question-input"
+            className="block text-xs font-semibold uppercase tracking-[0.14em] text-cedar-700"
+          >
+            Ask a workplace policy question
+          </label>
+          <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+            <input
+              id="policy-question-input"
+              type="text"
+              value={questionInput}
+              onChange={(event) => setQuestionInput(event.target.value)}
+              placeholder="e.g. How many days notice is required for planned vacation?"
+              disabled={isBusy}
+              className="flex-1 rounded-xl border border-cedar-200 bg-cream px-4 py-3 text-base text-cedar-950 placeholder:text-cedar-500 focus:border-terracotta-600 focus:outline-none focus:ring-2 focus:ring-terracotta-200 disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={isBusy || !questionInput.trim()}
+              className="rounded-xl bg-terracotta-600 px-6 py-3 text-sm font-semibold text-cream transition hover:bg-terracotta-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isBusy ? "Searching..." : "Ask"}
+            </button>
+          </div>
+        </form>
       </main>
 
       <footer className="border-t border-linen bg-parchment/50">
@@ -178,7 +413,7 @@ export default function App() {
           <span>
             Shelly&apos;s Indigenous Bistro &bull; Internal Policy Reference
           </span>
-          <span>Walking Skeleton &bull; Ready for RAG Chat</span>
+          <span>Grounded Policy Q&amp;A with Citations</span>
         </div>
       </footer>
     </div>
