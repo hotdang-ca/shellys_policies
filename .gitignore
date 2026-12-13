@@ -1,0 +1,29 @@
+# Environment secrets
+.env
+.env.local
+.env.*.local
+
+# Private policy documents (never commit real PDFs)
+data/policies/*
+!data/policies/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/
+
+# Qdrant local docker volume (if bind-mounted)
+qdrant_storage/

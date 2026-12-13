@@ -29,6 +29,6 @@ Implement the shared Python ingestion service that parses **Policy Document** PD
 
 ## Acceptance Criteria
 
-- [ ] Running `uv run python -m app.cli ingest` indexes all PDFs in `data/policies/` into Qdrant with dense + sparse vectors and full metadata payloads.
+- [ ] Running `uv run python -m app.cli ingest` indexes all PDFs in `POLICIES_DIR` (default `data/sample_policies/`) into Qdrant with dense + sparse vectors and full metadata payloads.
 - [ ] Re-running ingestion produces zero duplicate **Policy Passages** in Qdrant.
 - [ ] `pytest` passes for parser and idempotent ingestion tests without requiring live Gemini API calls.

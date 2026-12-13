@@ -6,12 +6,12 @@ Blocked by: 03, 06
 
 ## Goal
 
-Add a lightweight CLI RAG evaluation suite (`eval/`) to measure retrieval and grounding quality against the sanitized **Policy Documents**, and write a polished portfolio `README.md`.
+Add a lightweight CLI RAG evaluation suite (`eval/`) to measure retrieval and grounding quality against the synthetic **Policy Documents** in `data/sample_policies/`, and write a polished portfolio `README.md`.
 
 ## Scope
 
 - **Evaluation Dataset (`eval/golden_qa.json`)**:
-  - 10–15 curated questions derived from the sanitized **Policy Documents** in `data/policies/`:
+  - 10–15 curated questions derived from the synthetic **Policy Documents** in `data/sample_policies/`:
     - Straightforward policy lookups (expected `document_id` + expected key facts).
     - Exact-term / keyword queries demonstrating hybrid BM25 + dense retrieval.
     - 2–3 unanswerable questions expecting explicit refusal (`expect_refusal: true`).

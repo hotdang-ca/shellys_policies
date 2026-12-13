@@ -12,7 +12,7 @@ This project is built as a portfolio demonstration of scalable vector-database R
 
 - Provide a custom, multi-turn chat interface with grounded answers and inline **Citations** (`[1]`, `[2]`) linked to exact **Policy Passages** (document, section, page number, and PDF download/view).
 - Demonstrate production-realistic **Qdrant** usage: hybrid search (dense Gemini embeddings + local BM25 sparse vectors fused via RRF) and metadata payload filtering by **Policy Document**.
-- Support **both** a CLI ingestion workflow and an in-app **Policy Manager** UI sharing a single idempotent ingestion service and `data/policies/` directory.
+- Support **both** a CLI ingestion workflow and an in-app **Policy Manager** UI sharing a single idempotent ingestion service and configurable `POLICIES_DIR` (committed synthetic `data/sample_policies/` by default; gitignored `data/policies/` for private local PDFs).
 - Keep public demos safe via `READ_ONLY_MODE` + `ADMIN_PASSCODE` unlock flow.
 - Include a lightweight CLI **RAG evaluation harness** measuring retrieval hit-rate, citation accuracy, and unanswerable-question refusal.
 
@@ -58,7 +58,8 @@ See [GLOSSARY.md](../../../GLOSSARY.md) for canonical definitions of **Policy Do
 ├── backend/                  # Python 3.12+ (uv), FastAPI, qdrant-client, google-genai, pymupdf, fastembed
 ├── frontend/                 # Vite + React + TypeScript + Tailwind CSS
 ├── data/
-│   └── policies/             # Committed sanitized Policy Document PDFs (shared by CLI & UI)
+│   ├── sample_policies/      # Committed 100% synthetic sample Policy Document PDFs (public demo & evals)
+│   └── policies/             # Gitignored local directory for real, sensitive Policy Document PDFs
 ├── eval/                     # Golden Q&A dataset + CLI evaluation runner
 ├── docs/
 │   ├── adr/                  # Architecture Decision Records
@@ -73,7 +74,7 @@ See [GLOSSARY.md](../../../GLOSSARY.md) for canonical definitions of **Policy Do
 
 ### 1. Ingestion Pipeline (Shared by CLI & Web UI)
 
-1. **Source of truth**: `data/policies/` stores sanitized PDF **Policy Documents**.
+1. **Source of truth**: `POLICIES_DIR` (defaults to `data/sample_policies/` with committed synthetic PDFs; set to gitignored `data/policies/` locally for real documents).
 2. **Parsing & Section-Aware Chunking**:
    - Parse each PDF with PyMuPDF (`fitz` / `pymupdf4llm`), preserving page numbers and detected section headings.
    - Split into **Policy Passages** respecting heading boundaries with configurable target size and small overlap so sentences are never severed mid-thought.
@@ -133,7 +134,7 @@ See [GLOSSARY.md](../../../GLOSSARY.md) for canonical definitions of **Policy Do
 
 ### 5. Evaluation Harness (`eval/`)
 
-- `eval/golden_qa.json`: 10–15 curated questions derived from the sanitized **Policy Documents**, including:
+- `eval/golden_qa.json`: 10–15 curated questions derived from the synthetic **Policy Documents** in `data/sample_policies/`, including:
   - Straightforward single-document lookups (with expected `document_id` and key facts).
   - Keyword-heavy queries testing hybrid BM25 + dense retrieval.
   - 2–3 unanswerable questions expecting explicit refusal.
@@ -148,7 +149,7 @@ See [GLOSSARY.md](../../../GLOSSARY.md) for canonical definitions of **Policy Do
 | `GEMINI_EMBEDDING_MODEL` | `text-embedding-004` | Dense embedding model |
 | `QDRANT_URL` | `http://localhost:6333` | Qdrant endpoint (local Docker or Qdrant Cloud) |
 | `QDRANT_API_KEY` | *(empty)* | Optional API key for Qdrant Cloud |
-| `POLICIES_DIR` | `../data/policies` | Directory containing Policy Document PDFs |
+| `POLICIES_DIR` | `../data/sample_policies` | Directory containing Policy Document PDFs (use `../data/policies` locally for private PDFs) |
 | `READ_ONLY_MODE` | `false` | Locks Policy Manager mutations unless unlocked |
 | `ADMIN_PASSCODE` | *(empty)* | Passcode to unlock mutations when `READ_ONLY_MODE=true` |
 

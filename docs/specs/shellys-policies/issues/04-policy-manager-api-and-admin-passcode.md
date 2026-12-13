@@ -12,8 +12,8 @@ Expose the shared ingestion service over REST so the frontend can list, view/dow
 
 - **Endpoints (`app/api/policies.py`, `app/api/admin.py`)**:
   - `GET /api/policies`: Returns list of indexed **Policy Documents** (`document_id`, `title`, `filename`, `page_count`, `passage_count`, `ingested_at`) plus `{ read_only_mode: bool }`.
-  - `GET /api/policies/{document_id}/pdf`: Streams the PDF from `data/policies/` safely (preventing path traversal).
-  - `POST /api/policies`: Accepts multipart PDF upload (validates `.pdf` content/extension & max file size), saves to `data/policies/`, runs ingestion, returns updated metadata.
+  - `GET /api/policies/{document_id}/pdf`: Streams the PDF from `POLICIES_DIR` safely (preventing path traversal).
+  - `POST /api/policies`: Accepts multipart PDF upload (validates `.pdf` content/extension & max file size), saves to `POLICIES_DIR`, runs ingestion, returns updated metadata.
   - `DELETE /api/policies/{document_id}`: Deletes the PDF file and removes all its **Policy Passages** from Qdrant.
   - `POST /api/policies/{document_id}/reindex` and `POST /api/policies/reindex`: Triggers idempotent re-indexing.
   - `POST /api/admin/verify`: Verifies `X-Admin-Passcode` header and returns `200` / `403`.
@@ -26,7 +26,7 @@ Expose the shared ingestion service over REST so the frontend can list, view/dow
 
 ## Acceptance Criteria
 
-- [ ] Uploading a PDF via `POST /api/policies` persists it to `data/policies/` and immediately makes its **Policy Passages** searchable.
+- [ ] Uploading a PDF via `POST /api/policies` persists it to `POLICIES_DIR` and immediately makes its **Policy Passages** searchable.
 - [ ] Deleting a **Policy Document** removes both the file on disk and all Qdrant points.
 - [ ] `READ_ONLY_MODE=true` blocks mutations with `403` unless a valid `X-Admin-Passcode` header is sent.
 - [ ] `pytest` passes for all policy-manager and auth tests.
