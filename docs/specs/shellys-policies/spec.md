@@ -1,164 +1,139 @@
-# Shelly's Policies — Feature Specification
+# Shelly's Policies
+
+Status: ready-for-agent
 
 ## Problem Statement
 
-Staff and managers at Shelly's Indigenous Bistro need a fast, accurate way to look up workplace policies stored across multiple PDF **Policy Documents**. Reading through multiple handbooks to answer a single question (e.g., time-off notice, dress code, opening/closing procedures, or safety rules) is slow and error-prone.
+Staff members and managers at Shelly's Indigenous Bistro need quick, reliable answers to everyday workplace policy questions—such as time-off notice, dress code, opening and closing procedures, and food safety rules—that are currently spread across multiple PDF **Policy Documents**. Searching through multiple handbooks manually is slow, easy to get wrong during a busy shift, and makes it hard to notice when two **Policy Documents** contain conflicting rules.
 
-**Shelly's Policies** is a custom RAG-powered chat application that answers workplace policy questions with mandatory **Citations** backed by retrieved **Policy Passages**, refuses to hallucinate when policies do not cover a question, and flags conflicting policies when two **Policy Documents** disagree.
+At the same time, the developer wants a practical, scalable, portfolio-grade RAG system built on a dedicated vector database (Qdrant) that can be safely showcased publicly on GitHub and as a live demo without exposing sensitive real-world restaurant documents or leaving document mutation endpoints open to the public.
 
-This project is built as a portfolio demonstration of scalable vector-database RAG engineering (see [ADR-0001](../../adr/0001-qdrant-for-policy-retrieval.md)), while remaining genuinely usable locally or as a hosted demo.
+## Solution
 
-## Goals
+**Shelly's Policies** is a custom, multi-turn RAG chat application backed by a Python FastAPI service, Qdrant hybrid search, Google Gemini for embeddings and generation, and a React + TypeScript editorial interface tailored to Shelly's Indigenous Bistro.
 
-- Provide a custom, multi-turn chat interface with grounded answers and inline **Citations** (`[1]`, `[2]`) linked to exact **Policy Passages** (document, section, page number, and PDF download/view).
-- Demonstrate production-realistic **Qdrant** usage: hybrid search (dense Gemini embeddings + local BM25 sparse vectors fused via RRF) and metadata payload filtering by **Policy Document**.
-- Support **both** a CLI ingestion workflow and an in-app **Policy Manager** UI sharing a single idempotent ingestion service and configurable `POLICIES_DIR` (committed synthetic `data/sample_policies/` by default; gitignored `data/policies/` for private local PDFs).
-- Keep public demos safe via `READ_ONLY_MODE` + `ADMIN_PASSCODE` unlock flow.
-- Include a lightweight CLI **RAG evaluation harness** measuring retrieval hit-rate, citation accuracy, and unanswerable-question refusal.
+Users ask workplace policy questions in plain language, optionally scoped to specific **Policy Documents**, and receive streamed answers grounded strictly in retrieved **Policy Passages** with clickable inline **Citations** (document title, section heading, page number, exact excerpt, and PDF download/view). When the indexed **Policy Documents** do not cover a question, the assistant refuses honestly rather than guessing; when two **Policy Documents** conflict, the assistant cites both **Policy Passages** and flags the discrepancy for management confirmation.
 
-## Non-Goals (v1)
+**Policy Documents** can be managed through either a CLI ingestion command or an in-app Policy Manager UI sharing a single idempotent ingestion pipeline. Sensitive real **Policy Documents** stay strictly local and gitignored, while committed synthetic sample **Policy Documents** power public demos and an automated CLI RAG evaluation harness.
 
-- User accounts, authentication for chat, or server-side conversation persistence (chat history is ephemeral in the browser).
-- OCR for scanned image-only PDFs (v1 assumes digital, text-selectable PDFs).
-- Multi-tenant organization management or role-based access control beyond the single `ADMIN_PASSCODE`.
-- Automatic syncing with external cloud drives (Google Drive, SharePoint, etc.).
+## User Stories
 
-## Domain Language
+### Chat & Grounded Policy Q&A
 
-See [GLOSSARY.md](../../../GLOSSARY.md) for canonical definitions of **Policy Document**, **Policy Passage**, and **Citation**. All API schemas, UI copy, and code identifiers should use this vocabulary consistently.
+1. As a staff member, I want to ask a natural-language question about Shelly's Indigenous Bistro workplace policies, so that I can get an immediate answer without manually reading through multiple **Policy Documents**.
+2. As a staff member, I want answers to stream token-by-token into the chat interface, so that the assistant feels responsive while generating longer policy explanations.
+3. As a staff member, I want every factual claim in an answer to include an inline numbered **Citation**, so that I can verify where each rule comes from.
+4. As a staff member, I want to click an inline **Citation** marker to highlight and expand the matching **Citation** card below the message, so that I can inspect the exact **Policy Passage** supporting that claim.
+5. As a staff member, I want each **Citation** card to display the **Policy Document** title, section heading, page number, and quoted **Policy Passage**, so that I can confirm the context around the rule.
+6. As a staff member, I want a link on each **Citation** card to open or download the original **Policy Document** PDF, so that I can read the full surrounding policy when needed.
+7. As a staff member, I want the assistant to explicitly tell me when the indexed **Policy Documents** do not cover my question, so that I am never misled by fabricated workplace rules.
+8. As a staff member, I want the assistant to cite both **Policy Passages** and explicitly flag a conflict when two **Policy Documents** disagree, so that I know to clarify the discrepancy with management.
+9. As a staff member, I want to ask follow-up questions in the same conversation (such as "What about part-time staff?"), so that I do not have to repeat the full topic on every turn.
+10. As a staff member, I want my multi-turn chat history to persist across browser refreshes in local browser storage, so that I do not lose my active conversation accidentally.
+11. As a staff member, I want a "New Chat" control to clear the current conversation, so that I can start a fresh topic cleanly.
+12. As a staff member, I want to see starter example policy questions when the chat is empty, so that I immediately understand what kinds of questions I can ask.
+13. As a staff member, I want to filter my chat queries to one or more specific **Policy Documents** (or search across all **Policy Documents** by default), so that I can narrow retrieval to the exact handbook I care about.
+14. As a staff member, I want to see which **Policy Document** filters are currently active above or inside the chat composer, so that I never forget that my search is scoped.
+15. As a staff member, I want clear visual feedback while the assistant is retrieving **Policy Passages** and streaming a response, so that I know the system is working.
+16. As a staff member, I want a friendly error message if the backend or LLM provider fails mid-request, so that I can retry without the interface breaking.
+17. As a staff member, I want a warm, readable, editorial interface tailored to Shelly's Indigenous Bistro, so that policy lookup feels approachable and legible rather than like generic developer tooling.
 
-## Architecture Overview
+### Policy Document Management & Ingestion
 
-```
-┌─────────────────────────────┐         SSE / REST          ┌──────────────────────────────┐
-│  Frontend (Vite + React +   │ ◄─────────────────────────► │  Backend (FastAPI + Python)  │
-│  TypeScript + Tailwind CSS) │                             │  - Chat & Query Rewrite      │
-│  - Chat + Citations UI      │                             │  - Unified Ingestion Service │
-│  - Policy Manager Drawer    │                             │  - Admin Passcode Middleware │
-└─────────────────────────────┘                             └──────────┬──────────┬────────┘
-                                                                       │          │
-                                                                       ▼          ▼
-                                                            ┌──────────────┐  ┌────────────────┐
-                                                            │    Qdrant    │  │   Gemini API   │
-                                                            │ Hybrid Index │  │ Chat + Embed   │
-                                                            │ (Dense+BM25) │  └────────────────┘
-                                                            └──────────────┘
-                                                                   ▲
-                                                                   │ Shared ingestion service
-                                                            ┌──────┴───────┐
-                                                            │  CLI Ingest  │ ◄── data/policies/*.pdf
-                                                            │  & CLI Eval  │ ◄── eval/golden_qa.json
-                                                            └──────────────┘
-```
+18. As a policy manager, I want to open a Policy Manager panel in the web interface to view all indexed **Policy Documents**, so that I know which policies are currently searchable.
+19. As a policy manager, I want to see each **Policy Document**'s title, filename, page count, **Policy Passage** count, and last-indexed timestamp, so that I can verify ingestion succeeded and check freshness.
+20. As a policy manager, I want to upload a new **Policy Document** PDF via drag-and-drop or a file picker in the UI, so that new workplace policies become searchable immediately.
+21. As a policy manager, I want non-PDF uploads or oversized files to be rejected with a clear validation message, so that invalid files never corrupt the policy directory or index.
+22. As a policy manager, I want to delete a **Policy Document** from the UI (with a confirmation step), so that retired policies are removed from both disk and Qdrant and stop appearing in answers.
+23. As a policy manager, I want to trigger re-indexing for a single **Policy Document** or all **Policy Documents** from the UI, so that I can refresh embeddings or chunking without leaving the browser.
+24. As a policy manager, I want newly uploaded or deleted **Policy Documents** to update the chat's **Policy Document** filter list immediately without a page reload, so that the UI stays consistent.
+25. As a developer, I want to ingest all **Policy Documents** (or a single specified PDF) from the command line using the exact same ingestion pipeline as the web UI, so that batch indexing and local scripting behave identically.
+26. As a developer, I want re-running ingestion on an already-indexed **Policy Document** to replace its prior **Policy Passages** idempotently, so that Qdrant never accumulates duplicate passages.
+27. As a developer, I want PDF parsing to split **Policy Documents** along section/heading boundaries while retaining page numbers and headings, so that retrieved **Policy Passages** remain coherent and accurately cited.
+28. As a developer, I want retrieval to combine dense semantic embeddings with sparse BM25 keyword matching via Qdrant hybrid search, so that both natural-language questions and exact policy terms (such as leave types or safety acronyms) are retrieved accurately.
 
-### Repository Layout
+### Privacy, Demo Safety & Portfolio Verification
 
-```
-/
-├── backend/                  # Python 3.12+ (uv), FastAPI, qdrant-client, google-genai, pymupdf, fastembed
-├── frontend/                 # Vite + React + TypeScript + Tailwind CSS
-├── data/
-│   ├── sample_policies/      # Committed 100% synthetic sample Policy Document PDFs (public demo & evals)
-│   └── policies/             # Gitignored local directory for real, sensitive Policy Document PDFs
-├── eval/                     # Golden Q&A dataset + CLI evaluation runner
-├── docs/
-│   ├── adr/                  # Architecture Decision Records
-│   ├── agents/               # Agent workflow configuration
-│   └── specs/                # Committed feature specs & vertical-slice tickets
-├── docker-compose.yml        # Qdrant + optional backend/frontend services
-├── GLOSSARY.md               # Canonical domain vocabulary
-└── .env.example              # Required & optional environment variables
-```
+29. As a developer, I want real, sensitive **Policy Documents** stored in a gitignored local directory while synthetic sample **Policy Documents** are committed to the repository, so that no confidential restaurant information is ever pushed to GitHub.
+30. As a developer, I want to switch between synthetic sample **Policy Documents** and local private **Policy Documents** with a single environment variable, so that local personal use and public portfolio demos share the exact same codebase.
+31. As a portfolio owner hosting a public demo, I want to enable a read-only mode via environment variable so that visitors can chat and browse **Policy Documents** without being able to upload, delete, or re-index files.
+32. As a portfolio owner hosting a public demo, I want an "Unlock Admin" flow where I or a recruiter can enter an admin passcode in the browser to temporarily enable Policy Manager mutations for that tab session, so that recruiters can test the full ingestion workflow safely.
+33. As a portfolio owner, I want invalid or missing admin passcodes in read-only mode to be rejected cleanly by the backend, so that API-level mutation attempts cannot bypass the UI lock.
+34. As a portfolio owner, I want the read-only mode disabled by default locally, so that day-to-day local development has zero authentication friction.
+35. As a developer, I want to run a lightweight CLI RAG evaluation harness against a golden question set (including unanswerable questions), so that I can objectively measure retrieval hit-rate, citation accuracy, and refusal behavior after retrieval or prompt changes.
+36. As a reviewer or recruiter cloning the repository, I want to start Qdrant via Docker Compose, configure a single environment file, and run the backend and frontend with the committed synthetic **Policy Documents**, so that I can evaluate the entire system in minutes.
 
-## Detailed Design
+## Implementation Decisions
 
-### 1. Ingestion Pipeline (Shared by CLI & Web UI)
+### Architectural Split & Services
 
-1. **Source of truth**: `POLICIES_DIR` (defaults to `data/sample_policies/` with committed synthetic PDFs; set to gitignored `data/policies/` locally for real documents).
-2. **Parsing & Section-Aware Chunking**:
-   - Parse each PDF with PyMuPDF (`fitz` / `pymupdf4llm`), preserving page numbers and detected section headings.
-   - Split into **Policy Passages** respecting heading boundaries with configurable target size and small overlap so sentences are never severed mid-thought.
-   - Each **Policy Passage** payload stored in Qdrant includes: `document_id`, `document_title`, `filename`, `section_heading`, `page_number`, `passage_index`, `text`, `ingested_at`, and `content_hash`.
-3. **Hybrid Indexing in Qdrant**:
-   - Dense vector: Gemini embedding model (`text-embedding-004` / configurable via env var).
-   - Sparse vector: Local BM25 via `fastembed` (zero extra API keys).
-   - Named vectors in a single Qdrant collection (e.g., `policy_passages`), queried with Qdrant's Reciprocal Rank Fusion (RRF).
-4. **Idempotency**:
-   - Deterministic `document_id` derived from filename (normalized slug) and `content_hash` (SHA-256 of PDF bytes).
-   - Re-indexing a **Policy Document** deletes existing points with that `document_id` before upserting new **Policy Passages**, guaranteeing zero duplicates.
-5. **CLI Entrypoint**:
-   - `uv run python -m app.cli ingest [--file <path>] [--reindex]` ingests all (or one) PDFs from `data/policies/`.
+- **Backend & Frontend Separation**: Build a Python 3.12+ backend (managed with `uv` and served via FastAPI) paired with a React + TypeScript frontend (bundled with Vite and styled with Tailwind CSS). The frontend communicates with FastAPI over REST for policy management and Server-Sent Events (SSE) for chat streaming.
+- **Vector Database (Qdrant)**: Use Qdrant as the dedicated vector store per ADR-0001, running locally via Docker Compose and configurable via URL and optional API key for Qdrant Cloud. Store **Policy Passages** in a single collection configured with named dense and sparse vectors plus payload indexes on document identity fields for fast metadata filtering.
+- **Hybrid Retrieval**: Combine Google Gemini dense embeddings with local BM25 sparse vectors generated via `fastembed` (requiring no additional external API keys), fused with Qdrant's Reciprocal Rank Fusion (RRF). Apply Qdrant payload filtering whenever the user scopes a chat request to specific **Policy Documents**.
+- **Thin LLM & Embedding Provider Layer**: Isolate all Google Gemini API interactions (dense embeddings, multi-turn query contextualization, and streamed grounded chat generation) behind a minimal provider interface so models are configurable via environment variables and cleanly swappable in tests.
 
-### 2. Retrieval & Chat API (FastAPI + SSE)
+### Unified Ingestion Pipeline
 
-- **`POST /api/chat`** (SSE stream):
-  - Request: `{ messages: [{ role, content }], document_ids?: string[] }`
-  - Step 1 — **Query Contextualization**: If `messages` has prior turns, Gemini rewrites the latest user turn into a standalone search query using recent conversation context.
-  - Step 2 — **Hybrid Retrieval**: Query Qdrant with dense + sparse vectors using RRF. Apply a Qdrant `FieldCondition` payload filter when `document_ids` is non-empty.
-  - Step 3 — **Grounded Generation**: Prompt Gemini with the retrieved **Policy Passages** (numbered `[1]..[N]`) and strict system instructions:
-    - Answer *only* from the provided **Policy Passages**.
-    - Attach inline `[n]` **Citations** to factual claims.
-    - If the passages do not answer the question, explicitly state that Shelly's policies do not appear to cover the topic (no fabrication).
-    - If two **Policy Passages** conflict, cite both and explicitly flag the conflict, advising the user to confirm with management.
-  - SSE Events:
-    - `meta`: `{ contextualized_query, citations: [{ index, document_id, document_title, filename, section_heading, page_number, text, score }] }`
-    - `token`: `{ text }` (streamed incrementally)
-    - `done`: `{}`
-    - `error`: `{ message }`
+- **Shared Service**: Both the CLI ingestion command and the FastAPI Policy Manager endpoints invoke the same Python ingestion service operating on a single configurable policy directory (`POLICIES_DIR`).
+- **Section-Aware PDF Parsing**: Parse digital, text-selectable PDFs using PyMuPDF, tracking page numbers and detected section headings to produce coherent **Policy Passages** with configurable size and overlap.
+- **Idempotent Document Identity**: Derive a deterministic `document_id` from the normalized filename and record a SHA-256 content hash alongside metadata (`document_title`, `filename`, `section_heading`, `page_number`, `passage_index`, `text`, `ingested_at`). Re-indexing a **Policy Document** deletes existing Qdrant points matching its `document_id` before upserting new **Policy Passages**, guaranteeing zero duplicates.
 
-### 3. Policy Manager API & Demo Safety
+### Chat, Contextualization & Grounding Contract
 
-- **`GET /api/policies`**: Lists all indexed **Policy Documents** with `document_id`, `title`, `filename`, `page_count`, `passage_count`, `ingested_at`, and `read_only_mode` status.
-- **`GET /api/policies/{document_id}/pdf`**: Streams the PDF file so users can open or download the original **Policy Document** from a **Citation** card.
-- **`POST /api/policies`** (multipart PDF upload): Saves to `data/policies/`, runs ingestion, returns document metadata.
-- **`DELETE /api/policies/{document_id}`**: Removes the PDF from `data/policies/` and deletes its points from Qdrant.
-- **`POST /api/policies/{document_id}/reindex`** (and `POST /api/policies/reindex`): Re-runs idempotent ingestion.
-- **`POST /api/admin/verify`**: Validates `X-Admin-Passcode` so the frontend can unlock admin actions cleanly.
-- **Access Control**:
-  - `READ_ONLY_MODE=false` (local default): mutation endpoints are open.
-  - `READ_ONLY_MODE=true`: mutation endpoints (`POST`, `DELETE`) require `X-Admin-Passcode` matching `ADMIN_PASSCODE` (constant-time comparison). Returns `403` if missing/invalid.
+- **Multi-Turn Query Contextualization**: When a chat request includes prior conversation turns, run a lightweight Gemini rewrite step to convert the latest user message into a standalone search query before querying Qdrant. Skip contextualization on single-turn requests.
+- **Strict Grounding & Conflict Prompting**: Supply retrieved **Policy Passages** numbered `[1]..[N]` in the generation prompt with explicit rules to answer exclusively from provided passages, attach inline `[n]` **Citations**, refuse when the passages do not answer the question, and cite both passages while flagging the discrepancy when two **Policy Documents** conflict.
+- **SSE Streaming Contract**: The chat endpoint accepts conversation messages and optional `document_ids` and emits typed SSE events:
+  - `meta`: contextualized query and ordered **Citation** objects (`index`, `document_id`, `document_title`, `filename`, `section_heading`, `page_number`, `text`, `score`).
+  - `token`: incremental answer text chunks.
+  - `done`: stream completion marker.
+  - `error`: structured error payload on failure.
 
-### 4. Frontend UX (Vite + React + TS + Tailwind)
+### Policy Manager API & Demo Safety
 
-- **Visual Direction**: Warm, grounded editorial aesthetic tailored to **Shelly's Indigenous Bistro** (earthy cedar, terracotta, sage, and warm cream palette; refined typography; clean layout).
-- **Chat View**:
-  - Multi-turn chat thread persisted in browser `localStorage` (with a "New Chat" reset button).
-  - Optional **Policy Document filter** selector above/in the chat bar ("All Policies" or specific documents).
-  - Starter example policy questions when the chat is empty.
-  - Streamed markdown responses with clickable inline `[1]` **Citation** pills.
-  - Expandable **Citation** cards beneath each assistant message showing document title, section heading, page number, exact **Policy Passage** excerpt, and a link to view/download the PDF.
-- **Policy Manager Drawer/Tab**:
-  - Displays all indexed **Policy Documents** with page count, passage count, and last-indexed timestamp.
-  - Upload (drag-and-drop or file picker), Delete (with confirmation), and Re-index actions.
-  - When `READ_ONLY_MODE=true`, shows a subtle read-only badge and an **"Unlock Admin"** button that prompts for `ADMIN_PASSCODE` (stored in `sessionStorage` for the tab).
+- **REST Endpoints**: Provide endpoints to list indexed **Policy Documents** (including read-only status), stream a **Policy Document** PDF safely (with path-traversal protection), upload a new PDF (validating file type and size), delete a **Policy Document** from both disk and Qdrant, re-index a single or all **Policy Documents**, and verify an admin passcode.
+- **Read-Only Mode & Admin Passcode**: Controlled by `READ_ONLY_MODE` (default `false`) and `ADMIN_PASSCODE`. When `READ_ONLY_MODE=true`, all mutation endpoints require a matching `X-Admin-Passcode` header checked via constant-time comparison (failing closed if no passcode is configured). The frontend stores an unlocked passcode in `sessionStorage` so it clears automatically when the browser tab closes.
 
-### 5. Evaluation Harness (`eval/`)
+### Data Privacy & Evaluation Harness
 
-- `eval/golden_qa.json`: 10–15 curated questions derived from the synthetic **Policy Documents** in `data/sample_policies/`, including:
-  - Straightforward single-document lookups (with expected `document_id` and key facts).
-  - Keyword-heavy queries testing hybrid BM25 + dense retrieval.
-  - 2–3 unanswerable questions expecting explicit refusal.
-- CLI runner (`uv run python -m app.cli eval`): Runs each question against the live retrieval/generation pipeline and outputs a summary table (retrieval hit-rate, expected-document citation rate, and refusal accuracy).
+- **Two-Folder Policy Split**: Keep real sensitive **Policy Documents** in a gitignored local directory while committing 3–4 synthetic sample **Policy Documents** (including one intentional minor discrepancy between documents to demonstrate conflict flagging) as the default `POLICIES_DIR` for public clones and demos.
+- **CLI RAG Evaluation Harness**: Maintain a golden Q&A dataset targeting the committed synthetic **Policy Documents** (including exact-term queries and 2–3 unanswerable questions) and a CLI command that reports retrieval hit-rate, expected-document citation accuracy, and refusal accuracy.
 
-## Configuration (`.env.example`)
+### Frontend UX & Visual Direction
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `GEMINI_API_KEY` | *(required)* | Google Gemini API key |
-| `GEMINI_CHAT_MODEL` | `gemini-2.5-flash` | Chat & query-rewrite model |
-| `GEMINI_EMBEDDING_MODEL` | `text-embedding-004` | Dense embedding model |
-| `QDRANT_URL` | `http://localhost:6333` | Qdrant endpoint (local Docker or Qdrant Cloud) |
-| `QDRANT_API_KEY` | *(empty)* | Optional API key for Qdrant Cloud |
-| `POLICIES_DIR` | `../data/sample_policies` | Directory containing Policy Document PDFs (use `../data/policies` locally for private PDFs) |
-| `READ_ONLY_MODE` | `false` | Locks Policy Manager mutations unless unlocked |
-| `ADMIN_PASSCODE` | *(empty)* | Passcode to unlock mutations when `READ_ONLY_MODE=true` |
+- **Warm Editorial Aesthetic**: Style the UI with an earthy palette (cedar, terracotta, sage, warm cream) and clear editorial typography tailored to Shelly's Indigenous Bistro, separating the primary Chat view from the slide-over or tabbed Policy Manager.
+- **Client-Side Persistence Only**: Persist chat messages in browser `localStorage` with a "New Chat" reset action; no server-side conversation database or user accounts.
 
-## Testing & Verification Strategy
+## Testing Decisions
 
-- **Backend unit & integration tests (`pytest`)**:
-  - PDF section-aware chunking & metadata extraction (using small synthetic PDF fixtures).
-  - Idempotent ingestion & deletion against Qdrant (local container or in-memory Qdrant client).
-  - `READ_ONLY_MODE` + `ADMIN_PASSCODE` middleware enforcement.
-  - Query contextualization & grounded prompt formatting (mocked Gemini client).
-- **Frontend tests**: Component tests for citation rendering, document filter selection, and read-only admin unlock state.
-- **End-to-end smoke check**: Start Qdrant via Docker Compose, ingest sample PDFs via CLI, verify chat streaming + citations + upload/delete in browser, and run the CLI eval harness.
+### What Makes a Good Test
+
+Tests verify **external, user-observable behavior** through high-level boundaries rather than internal helper functions or private state. Tests should remain resilient to internal refactoring (such as changing chunking internals, prompt wording tweaks, or React state hooks) as long as the externally observable contract holds.
+
+### Testing Seams & Modules Tested
+
+1. **Backend HTTP/SSE & CLI Boundary (`pytest`)**:
+   - Drive the real FastAPI ASGI application (`TestClient` / `httpx.AsyncClient`) and CLI ingestion commands against a temporary `POLICIES_DIR` containing small generated PDF fixtures, real PyMuPDF parsing, real `fastembed` BM25 encoding, and **Qdrant's built-in in-memory mode** (`QdrantClient(":memory:")`).
+   - Substitute only a **single external seam**: the LLM & Embedding Provider interface, replaced with a deterministic fake so tests run fast and offline without hitting live Gemini APIs or Docker.
+   - Behaviors covered: section-aware ingestion and idempotent re-indexing (zero duplicate **Policy Passages**), hybrid retrieval and `document_ids` payload filtering, multi-turn query contextualization and SSE event streaming, Policy Manager CRUD and path-traversal protection on PDF downloads, and `READ_ONLY_MODE` + `ADMIN_PASSCODE` enforcement.
+2. **Frontend Rendered DOM / Network Boundary (Vitest + React Testing Library)**:
+   - Render top-level views and interact as a user (submitting questions, consuming streamed SSE responses, expanding inline **Citation** pills/cards, toggling **Policy Document** filters, uploading/deleting policies, and unlocking admin mode with `ADMIN_PASSCODE`), stubbing only the HTTP/SSE network boundary.
+3. **Live RAG Quality Evaluation (CLI Eval Harness)**:
+   - Run separately from unit/integration tests against real Gemini + Qdrant on the committed synthetic **Policy Documents** to measure retrieval hit-rate, citation accuracy, and refusal rate on unanswerable questions.
+
+### Prior Art
+
+This is a greenfield repository with no pre-existing test suite; the patterns established here (`pytest` against FastAPI ASGI + Qdrant in-memory + fake provider seam, and Vitest + React Testing Library at the network boundary) define the baseline testing conventions for the codebase.
+
+## Out of Scope
+
+- User accounts, login/authentication for chat users, or server-side conversation persistence.
+- OCR for scanned or image-only PDFs (v1 assumes digital, text-selectable PDFs).
+- Multi-tenant support or fine-grained role-based access control beyond the single `ADMIN_PASSCODE`.
+- Automated syncing from external document repositories (Google Drive, SharePoint, Dropbox).
+- Committing real, sensitive Shelly's Indigenous Bistro **Policy Documents** to git.
+
+## Further Notes
+
+- Canonical domain vocabulary (**Policy Document**, **Policy Passage**, **Citation**) is maintained in `GLOSSARY.md` and must be used consistently across API responses, UI labels, and documentation.
+- Architectural rationale for choosing Qdrant over context-stuffing or simpler local stores is documented in ADR-0001.
+- Implementation is broken down into ordered vertical-slice tickets (`01` through `07`) alongside this spec.

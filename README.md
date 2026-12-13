@@ -59,13 +59,13 @@ This project follows a documentation-first, vertical-slice workflow so design de
 2. **Architecture Decision Records:** Non-obvious, high-impact technical trade-offs are recorded concisely in `docs/adr/`.
 3. **Committed Specifications & Tickets:** Rather than keeping planning artifacts out-of-band, the feature specification and ordered vertical-slice tickets live in `docs/specs/shellys-policies/`:
    - [Feature Specification](docs/specs/shellys-policies/spec.md)
-   - [01 — Repo Scaffolding, Docker Compose & Qdrant Setup](docs/specs/shellys-policies/issues/01-repo-scaffolding-and-qdrant-docker.md)
-   - [02 — PDF Parsing, Hybrid Qdrant Indexing & CLI Ingestion](docs/specs/shellys-policies/issues/02-pdf-parsing-and-hybrid-ingestion-cli.md)
-   - [03 — Hybrid Retrieval, Query Contextualization & Streaming Chat API](docs/specs/shellys-policies/issues/03-hybrid-retrieval-and-streaming-chat-api.md)
-   - [04 — Policy Manager REST API & Admin Passcode Protection](docs/specs/shellys-policies/issues/04-policy-manager-api-and-admin-passcode.md)
-   - [05 — Chat UI, Citations & Shelly's Bistro Editorial Theme](docs/specs/shellys-policies/issues/05-chat-ui-and-citations.md)
-   - [06 — Policy Manager UI & Admin Passcode Unlock Flow](docs/specs/shellys-policies/issues/06-policy-manager-ui-and-admin-unlock.md)
-   - [07 — RAG Evaluation Harness & Portfolio README](docs/specs/shellys-policies/issues/07-rag-eval-harness-and-portfolio-readme.md)
+   - [01 — Walking Skeleton & Synthetic Policy Documents](docs/specs/shellys-policies/issues/01-walking-skeleton-and-synthetic-policies.md)
+   - [02 — Hybrid Ingestion & Grounded Single-Turn Chat with Citations](docs/specs/shellys-policies/issues/02-hybrid-ingestion-and-grounded-chat.md)
+   - [03 — Multi-Turn Conversation, Follow-Up Retrieval & Browser History](docs/specs/shellys-policies/issues/03-multi-turn-conversation-and-history.md)
+   - [04 — Policy Document Filtering in Chat](docs/specs/shellys-policies/issues/04-policy-document-filtering-in-chat.md)
+   - [05 — In-App Policy Manager (Browse, Upload, Delete & Re-Index)](docs/specs/shellys-policies/issues/05-in-app-policy-manager.md)
+   - [06 — Read-Only Demo Mode & Admin Passcode Unlock](docs/specs/shellys-policies/issues/06-read-only-demo-mode-and-admin-unlock.md)
+   - [07 — CLI RAG Evaluation Harness & Complete README](docs/specs/shellys-policies/issues/07-rag-eval-harness-and-complete-readme.md)
 4. **Verification & Evaluation:** Each slice includes automated unit/integration tests, complemented by a CLI RAG evaluation harness (`eval/`) that measures retrieval hit-rate, citation accuracy, and refusal behavior on unanswerable questions.
 
 ## Repository Layout
