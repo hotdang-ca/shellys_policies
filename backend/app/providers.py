@@ -187,7 +187,7 @@ class GeminiProvider:
         *,
         api_key: str,
         chat_model: str = "gemini-2.5-flash",
-        embedding_model: str = "text-embedding-004",
+        embedding_model: str = "gemini-embedding-001",
     ) -> None:
         self._api_key = api_key
         self._chat_model = chat_model
