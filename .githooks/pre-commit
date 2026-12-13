@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Never allow private policy documents under data/policies/ to be committed
+if git diff --cached --name-only | grep -E '^data/policies/' | grep -v '^data/policies/\.gitkeep$' >/dev/null 2>&1; then
+  echo "ERROR: Refusing to commit private files under data/policies/." >&2
+  exit 1
+fi
+
+make check

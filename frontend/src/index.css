@@ -2,7 +2,8 @@
 
 @theme {
   --font-display: "Fraunces", Georgia, Cambria, "Times New Roman", serif;
-  --font-sans: "Source Sans 3", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Source Sans 3", system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
 
   --color-cream: #faf6ef;
   --color-parchment: #f3ece0;

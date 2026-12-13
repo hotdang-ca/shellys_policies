@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { fetchSystemHealth, type SystemHealthState } from "./api/health";
+import { type SystemHealthState, fetchSystemHealth } from "./api/health";
 
 function StatusBadge({
   label,
@@ -27,7 +27,10 @@ function StatusBadge({
     <span
       className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium tracking-wide ${styles[tone]}`}
     >
-      <span className={`h-2 w-2 rounded-full ${dotStyles[tone]}`} aria-hidden="true" />
+      <span
+        className={`h-2 w-2 rounded-full ${dotStyles[tone]}`}
+        aria-hidden="true"
+      />
       {label}
     </span>
   );
@@ -68,8 +71,7 @@ export default function App() {
             </h1>
           </div>
 
-          <div
-            role="status"
+          <output
             aria-live="polite"
             className="flex flex-wrap items-center gap-2"
           >
@@ -98,7 +100,7 @@ export default function App() {
             >
               Recheck
             </button>
-          </div>
+          </output>
         </div>
       </header>
 
@@ -111,10 +113,10 @@ export default function App() {
             Grounded answers from our Policy Documents, cited to the page.
           </h2>
           <p className="mt-3 max-w-2xl text-base leading-relaxed text-cedar-700">
-            Ask plain-language questions about scheduling, time-off notice, kitchen
-            food safety, or opening and closing procedures. Every answer cites
-            the exact Policy Passages supporting it and flags conflicting rules
-            for management confirmation.
+            Ask plain-language questions about scheduling, time-off notice,
+            kitchen food safety, or opening and closing procedures. Every answer
+            cites the exact Policy Passages supporting it and flags conflicting
+            rules for management confirmation.
           </p>
 
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
@@ -139,7 +141,8 @@ export default function App() {
                 Verifiable Citations
               </h3>
               <p className="mt-1 text-sm text-cedar-700">
-                Inline numbered Citations tied directly to the underlying Policy Document.
+                Inline numbered Citations tied directly to the underlying Policy
+                Document.
               </p>
             </div>
           </div>
@@ -150,9 +153,12 @@ export default function App() {
             aria-label="Service diagnostics"
             className="rounded-xl border border-terracotta-200 bg-terracotta-50 px-5 py-4 text-sm text-terracotta-700"
           >
-            <strong className="font-semibold">Qdrant is currently unreachable.</strong>{" "}
-            Start Qdrant with <code className="font-mono">docker compose up -d</code>{" "}
-            and click Recheck.
+            <strong className="font-semibold">
+              Qdrant is currently unreachable.
+            </strong>{" "}
+            Start Qdrant with{" "}
+            <code className="font-mono">docker compose up -d</code> and click
+            Recheck.
           </section>
         )}
 
@@ -169,7 +175,9 @@ export default function App() {
 
       <footer className="border-t border-linen bg-parchment/50">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4 text-xs text-cedar-500">
-          <span>Shelly&apos;s Indigenous Bistro &bull; Internal Policy Reference</span>
+          <span>
+            Shelly&apos;s Indigenous Bistro &bull; Internal Policy Reference
+          </span>
           <span>Walking Skeleton &bull; Ready for RAG Chat</span>
         </div>
       </footer>
