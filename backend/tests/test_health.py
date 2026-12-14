@@ -25,7 +25,7 @@ def test_health_reports_ok_when_qdrant_is_reachable() -> None:
 
 
 def test_health_reports_degraded_when_qdrant_is_unreachable() -> None:
-    app = create_app(qdrant_client=_UnreachableQdrantClient())  # type: ignore[arg-type]
+    app = create_app(qdrant_client=_UnreachableQdrantClient())
     client = TestClient(app)
 
     response = client.get("/api/health")

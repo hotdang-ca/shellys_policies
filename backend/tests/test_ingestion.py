@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 
 from app.config import Settings
 from app.ingest import run_cli
@@ -53,8 +53,12 @@ def test_cli_ingestion_parses_section_aware_passages_with_hybrid_vectors(
         assert isinstance(point.vector, dict)
         assert "dense" in point.vector
         assert "sparse" in point.vector
-        assert len(point.vector["dense"]) == provider.embedding_dim
-        assert len(point.vector["sparse"].indices) > 0
+        dense_vec = point.vector["dense"]
+        sparse_vec = point.vector["sparse"]
+        assert isinstance(dense_vec, list)
+        assert len(dense_vec) == provider.embedding_dim
+        assert isinstance(sparse_vec, models.SparseVector)
+        assert len(sparse_vec.indices) > 0
 
 
 def test_cli_reingestion_is_idempotent_with_zero_duplicate_passages(

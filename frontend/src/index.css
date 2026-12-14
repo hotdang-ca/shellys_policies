@@ -2,8 +2,9 @@
 
 @theme {
   --font-display: "Fraunces", Georgia, Cambria, "Times New Roman", serif;
-  --font-sans: "Source Sans 3", system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
+  --font-sans:
+    "Source Sans 3", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
 
   --color-cream: #faf6ef;
   --color-parchment: #f3ece0;
@@ -55,11 +56,12 @@
   }
 
   .citation-card::details-content {
-    /* biome-ignore lint/correctness/noUnknownProperty: CSS Values 5 interpolate-size for details disclosure */
     interpolate-size: allow-keywords;
     overflow: clip;
     contain: layout;
-    transition: block-size 0.25s ease, content-visibility 0.25s allow-discrete;
+    transition:
+      block-size 0.25s ease,
+      content-visibility 0.25s allow-discrete;
   }
 
   .citation-card:not([open])::details-content {

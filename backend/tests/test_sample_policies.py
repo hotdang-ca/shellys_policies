@@ -12,7 +12,7 @@ def test_sample_policies_has_three_to_four_text_selectable_pdfs() -> None:
     assert 3 <= len(pdf_files) <= 4
 
     for pdf_path in pdf_files:
-        with pymupdf.open(pdf_path) as doc:
+        with pymupdf.open(pdf_path) as doc:  # type: ignore[no-untyped-call]
             assert doc.page_count >= 2, f"{pdf_path.name} should be multi-page"
             full_text = "\n".join(page.get_text("text") for page in doc)
             assert len(full_text.strip()) > 500, f"{pdf_path.name} has too little text"
@@ -22,7 +22,7 @@ def test_sample_policies_has_three_to_four_text_selectable_pdfs() -> None:
 def test_sample_policies_include_deliberate_time_off_discrepancy() -> None:
     texts_by_file: dict[str, str] = {}
     for pdf_path in sorted(SAMPLE_POLICIES_DIR.glob("*.pdf")):
-        with pymupdf.open(pdf_path) as doc:
+        with pymupdf.open(pdf_path) as doc:  # type: ignore[no-untyped-call]
             texts_by_file[pdf_path.name] = "\n".join(page.get_text("text") for page in doc)
 
     docs_with_14_days = [name for name, text in texts_by_file.items() if "14 calendar days" in text]

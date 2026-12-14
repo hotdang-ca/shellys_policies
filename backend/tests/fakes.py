@@ -3,6 +3,7 @@ import math
 import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pymupdf
 
@@ -15,9 +16,10 @@ def write_sample_policy_document(path: Path, html_body: str) -> None:
     h1 { font-size: 18pt; }
     h2 { font-size: 13pt; }
     """
-    story = pymupdf.Story(html=f"<html><body>{html_body}</body></html>", user_css=css)
-    writer = pymupdf.DocumentWriter(str(path))
-    mediabox = pymupdf.paper_rect("letter")
+    fitz: Any = pymupdf
+    story = fitz.Story(html=f"<html><body>{html_body}</body></html>", user_css=css)
+    writer = fitz.DocumentWriter(str(path))
+    mediabox = fitz.paper_rect("letter")
     content_rect = mediabox + (54, 54, -54, -54)
     more = True
     while more:

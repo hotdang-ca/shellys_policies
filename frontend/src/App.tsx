@@ -7,7 +7,7 @@ import {
 } from "react";
 
 import { type Citation, streamChatQuestion } from "./api/chat";
-import { type SystemHealthState, fetchSystemHealth } from "./api/health";
+import { fetchSystemHealth, type SystemHealthState } from "./api/health";
 import { CitationCard } from "./components/CitationCard";
 import { CitationText } from "./components/CitationText";
 

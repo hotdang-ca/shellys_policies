@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 from fastembed import SparseTextEmbedding
 from google import genai
@@ -188,17 +188,19 @@ class GeminiProvider:
         api_key: str,
         chat_model: str = "gemini-2.5-flash",
         embedding_model: str = "gemini-embedding-001",
+        client: Any | None = None,
     ) -> None:
         self._api_key = api_key
         self._chat_model = chat_model
         self._embedding_model = embedding_model
-        self._client: genai.Client | None = None
+        self._client: Any | None = client
 
-    def _get_client(self) -> genai.Client:
+    def _get_client(self) -> Any:
+        if self._client is not None:
+            return self._client
         if not self._api_key:
             raise RuntimeError("GEMINI_API_KEY is not configured.")
-        if self._client is None:
-            self._client = genai.Client(api_key=self._api_key)
+        self._client = genai.Client(api_key=self._api_key)
         return self._client
 
     _MAX_EMBED_BATCH_SIZE = 100
