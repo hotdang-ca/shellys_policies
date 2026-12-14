@@ -150,7 +150,7 @@ export function PolicyFilterBar({
                   <label
                     key={doc.document_id}
                     htmlFor={checkboxId}
-                    className={`policy-filter-checkbox flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
+                    className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
                       isChecked
                         ? "border-terracotta-200 bg-terracotta-50/70 text-cedar-950"
                         : "border-linen bg-parchment/40 text-cedar-900 hover:border-cedar-200"

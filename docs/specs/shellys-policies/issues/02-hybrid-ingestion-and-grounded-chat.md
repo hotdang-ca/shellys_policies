@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Walking Skeleton & Synthetic Policy Documents
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Running the CLI ingestion command parses all PDFs in the configured policies directory into section-aware **Policy Passages** and indexes them into Qdrant with both dense Gemini embeddings and local BM25 sparse vectors.
 - [x] Re-running ingestion on the same **Policy Documents** replaces prior points idempotently with zero duplicate **Policy Passages** in Qdrant.

@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Starting Qdrant via Docker Compose brings up a healthy local Qdrant instance with persistent storage.
 - [x] Starting the FastAPI backend exposes a health endpoint confirming both API readiness and live Qdrant connectivity.

@@ -4,7 +4,7 @@
 
 **Blocked by:** 02: Hybrid Ingestion & Grounded Single-Turn Chat with Citations
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] The backend exposes the list of currently indexed **Policy Documents** so the chat UI can populate the filter selector dynamically.
 - [x] The chat composer defaults to "All Policies" and allows selecting or clearing one or more specific **Policy Documents**, clearly displaying active filter pills/state.

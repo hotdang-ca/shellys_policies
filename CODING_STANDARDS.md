@@ -17,3 +17,5 @@ Judgement-call standards enforced during code review. Mechanical formatting, lin
 
 - Classify HTTP error responses explicitly by payload shape and status code; never let unexpected 5xx JSON fall through into a healthy or partially-connected UI state.
 - Test rendered components at the DOM and `fetch` network boundary via Vitest + React Testing Library rather than asserting internal hook state.
+- Route `fetch` test stubs by request URL path rather than positional `mockResolvedValueOnce` chains so adding background endpoints does not break unrelated tests.
+- Target current evergreen browsers (Chrome, Firefox, Safari); skip custom CSS/JS fallbacks for web platform features already supported across them.

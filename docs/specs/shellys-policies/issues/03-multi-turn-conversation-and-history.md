@@ -4,7 +4,7 @@
 
 **Blocked by:** 02: Hybrid Ingestion & Grounded Single-Turn Chat with Citations
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Sending a follow-up question with prior conversation turns triggers query contextualization so Qdrant receives a standalone search query rather than the ambiguous follow-up fragment.
 - [x] Single-turn questions skip the contextualization call to avoid unnecessary latency.
