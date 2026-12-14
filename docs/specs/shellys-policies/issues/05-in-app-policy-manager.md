@@ -4,11 +4,11 @@
 
 **Blocked by:** 02: Hybrid Ingestion & Grounded Single-Turn Chat with Citations
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Opening the Policy Manager displays all indexed **Policy Documents** with title, filename, page count, **Policy Passage** count, last-indexed timestamp, and a link to open/download the PDF.
-- [ ] Uploading a valid PDF via drag-and-drop or file picker saves it to the configured policies directory, indexes its **Policy Passages** into Qdrant, and makes it immediately searchable and visible in the list and chat filter.
-- [ ] Attempting to upload a non-PDF or oversized file is rejected with a clear user-facing validation error without modifying disk or Qdrant.
-- [ ] Deleting a **Policy Document** prompts for confirmation, removes the file from disk and all of its **Policy Passages** from Qdrant, and updates the UI immediately.
-- [ ] Triggering single-document or full re-indexing completes idempotently with zero duplicate **Policy Passages** and refreshes the document metadata in the UI.
-- [ ] Backend and frontend tests verify listing, upload validation, deletion cleanup, and idempotent re-indexing end-to-end.
+- [x] Opening the Policy Manager displays all indexed **Policy Documents** with title, filename, page count, **Policy Passage** count, last-indexed timestamp, and a link to open/download the PDF.
+- [x] Uploading a valid PDF via drag-and-drop or file picker saves it to the configured policies directory, indexes its **Policy Passages** into Qdrant, and makes it immediately searchable and visible in the list and chat filter.
+- [x] Attempting to upload a non-PDF or oversized file is rejected with a clear user-facing validation error without modifying disk or Qdrant.
+- [x] Deleting a **Policy Document** prompts for confirmation, removes the file from disk and all of its **Policy Passages** from Qdrant, and updates the UI immediately.
+- [x] Triggering single-document or full re-indexing completes idempotently with zero duplicate **Policy Passages** and refreshes the document metadata in the UI.
+- [x] Backend and frontend tests verify listing, upload validation, deletion cleanup, and idempotent re-indexing end-to-end.

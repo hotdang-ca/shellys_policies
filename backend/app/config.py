@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     passage_max_chars: int = 1200
     passage_overlap_chars: int = 150
     retrieval_top_k: int = 6
+    max_upload_bytes: int = 20 * 1024 * 1024
 
     def resolved_policies_dir(self) -> Path:
         if self.policies_dir.is_absolute():

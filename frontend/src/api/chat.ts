@@ -26,9 +26,7 @@ export interface ChatStreamCallbacks {
   onError: (message: string) => void;
 }
 
-export function getPolicyDocumentUrl(filename: string): string {
-  return `/api/policies/documents/${encodeURIComponent(filename)}`;
-}
+export { getPolicyDocumentUrl } from "./policies";
 
 function dispatchSseBlock(block: string, callbacks: ChatStreamCallbacks): void {
   const trimmed = block.trim();

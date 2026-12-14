@@ -15,6 +15,7 @@ import {
 import { CitationCard, getCitationCardId } from "./components/CitationCard";
 import { CitationText } from "./components/CitationText";
 import { PolicyFilterBar } from "./components/PolicyFilterBar";
+import { PolicyManager } from "./components/PolicyManager";
 import {
   type ChatTurn,
   clearChatHistory,
@@ -78,6 +79,7 @@ function StatusBadge({
 }
 
 export default function App() {
+  const [activeView, setActiveView] = useState<"chat" | "manager">("chat");
   const [health, setHealth] = useState<SystemHealthState>({ kind: "loading" });
   const [policyDocuments, setPolicyDocuments] = useState<
     PolicyDocumentSummary[]
@@ -318,36 +320,71 @@ export default function App() {
             </h1>
           </div>
 
-          <output
-            aria-live="polite"
-            className="flex flex-wrap items-center gap-2"
-          >
-            {health.kind === "loading" && (
-              <StatusBadge label="Checking services..." tone="neutral" />
-            )}
-            {health.kind === "ok" && (
-              <>
-                <StatusBadge label="API Connected" tone="healthy" />
-                <StatusBadge label="Qdrant Connected" tone="healthy" />
-              </>
-            )}
-            {health.kind === "degraded" && (
-              <>
-                <StatusBadge label="API Connected" tone="healthy" />
-                <StatusBadge label="Qdrant Unreachable" tone="warning" />
-              </>
-            )}
-            {health.kind === "offline" && (
-              <StatusBadge label="API Unreachable" tone="error" />
-            )}
-            <button
-              type="button"
-              onClick={() => void checkHealth()}
-              className="rounded-full border border-cedar-200 bg-cream px-3 py-1 text-xs font-medium text-cedar-700 transition hover:border-cedar-500 hover:text-cedar-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600"
+          <div className="flex flex-wrap items-center gap-3">
+            <nav
+              aria-label="Workspace views"
+              className="inline-flex rounded-full border border-cedar-200 bg-cream p-1"
             >
-              Recheck
-            </button>
-          </output>
+              <button
+                type="button"
+                aria-pressed={activeView === "chat"}
+                onClick={() => setActiveView("chat")}
+                className={`rounded-full px-3.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600 ${
+                  activeView === "chat"
+                    ? "bg-terracotta-600 text-cream"
+                    : "text-cedar-700 hover:text-cedar-950"
+                }`}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                aria-pressed={activeView === "manager"}
+                onClick={() => setActiveView("manager")}
+                className={`rounded-full px-3.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600 ${
+                  activeView === "manager"
+                    ? "bg-terracotta-600 text-cream"
+                    : "text-cedar-700 hover:text-cedar-950"
+                }`}
+              >
+                Policy Manager
+                {policyDocuments.length > 0
+                  ? ` (${policyDocuments.length})`
+                  : ""}
+              </button>
+            </nav>
+
+            <output
+              aria-live="polite"
+              className="flex flex-wrap items-center gap-2"
+            >
+              {health.kind === "loading" && (
+                <StatusBadge label="Checking services..." tone="neutral" />
+              )}
+              {health.kind === "ok" && (
+                <>
+                  <StatusBadge label="API Connected" tone="healthy" />
+                  <StatusBadge label="Qdrant Connected" tone="healthy" />
+                </>
+              )}
+              {health.kind === "degraded" && (
+                <>
+                  <StatusBadge label="API Connected" tone="healthy" />
+                  <StatusBadge label="Qdrant Unreachable" tone="warning" />
+                </>
+              )}
+              {health.kind === "offline" && (
+                <StatusBadge label="API Unreachable" tone="error" />
+              )}
+              <button
+                type="button"
+                onClick={() => void checkHealth()}
+                className="rounded-full border border-cedar-200 bg-cream px-3 py-1 text-xs font-medium text-cedar-700 transition hover:border-cedar-500 hover:text-cedar-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600"
+              >
+                Recheck
+              </button>
+            </output>
+          </div>
         </div>
       </header>
 
@@ -376,213 +413,226 @@ export default function App() {
           </section>
         )}
 
-        {turns.length === 0 && (
-          <div className="flex flex-col gap-5">
-            <section className="rounded-2xl border border-linen bg-parchment/60 p-7 shadow-xs">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sage-700">
-                Workplace Policy Assistant
-              </p>
-              <h2 className="mt-2 text-2xl font-medium text-cedar-900 sm:text-3xl">
-                Grounded answers from our Policy Documents, cited to the page.
-              </h2>
-              <p className="mt-3 max-w-2xl text-base leading-relaxed text-cedar-700">
-                Ask plain-language questions about scheduling, time-off notice,
-                kitchen food safety, or opening and closing procedures. Every
-                answer cites the exact Policy Passages supporting it and flags
-                conflicting rules for management confirmation.
-              </p>
-            </section>
+        {activeView === "manager" ? (
+          <PolicyManager
+            documents={policyDocuments}
+            errorMessage={policyDocumentsError}
+            onDocumentsChanged={() => loadPolicyDocuments()}
+          />
+        ) : (
+          <>
+            {turns.length === 0 && (
+              <div className="flex flex-col gap-5">
+                <section className="rounded-2xl border border-linen bg-parchment/60 p-7 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sage-700">
+                    Workplace Policy Assistant
+                  </p>
+                  <h2 className="mt-2 text-2xl font-medium text-cedar-900 sm:text-3xl">
+                    Grounded answers from our Policy Documents, cited to the
+                    page.
+                  </h2>
+                  <p className="mt-3 max-w-2xl text-base leading-relaxed text-cedar-700">
+                    Ask plain-language questions about scheduling, time-off
+                    notice, kitchen food safety, or opening and closing
+                    procedures. Every answer cites the exact Policy Passages
+                    supporting it and flags conflicting rules for management
+                    confirmation.
+                  </p>
+                </section>
 
-            <section
-              aria-label="Starter policy questions"
-              className="rounded-2xl border border-linen bg-parchment/40 p-6 shadow-xs"
-            >
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-cedar-700">
-                Try a starter question
-              </p>
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-                {STARTER_QUESTIONS.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => void submitQuestion(prompt)}
-                    className="rounded-xl border border-cedar-200 bg-cream px-4 py-3 text-left text-sm font-medium text-cedar-900 transition hover:border-terracotta-600 hover:bg-terracotta-50/50 hover:text-terracotta-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600"
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </section>
-          </div>
-        )}
-
-        {turns.length > 0 && (
-          <section
-            aria-label="Policy conversation"
-            className="flex flex-col gap-6"
-          >
-            <div className="flex items-center justify-between gap-3 border-b border-linen pb-3">
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-cedar-500">
-                Active Conversation ({turns.length}{" "}
-                {turns.length === 1 ? "turn" : "turns"})
-              </p>
-              <button
-                type="button"
-                onClick={handleNewChat}
-                className="rounded-full border border-cedar-200 bg-cream px-3.5 py-1.5 text-xs font-semibold text-cedar-700 transition hover:border-terracotta-600 hover:bg-terracotta-50 hover:text-terracotta-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600"
-              >
-                New Chat
-              </button>
-            </div>
-
-            {turns.map((currentTurn) => {
-              const hasReferencedCitation = currentTurn.citations.some(
-                (citation) =>
-                  currentTurn.answer.includes(`[${citation.index}]`),
-              );
-              const showCitations =
-                currentTurn.citations.length > 0 &&
-                (currentTurn.status !== "complete" || hasReferencedCitation);
-              const highlightedIndexForTurn =
-                highlightedCitation?.turnId === currentTurn.id
-                  ? highlightedCitation.index
-                  : null;
-              const citationsHeadingId = `${currentTurn.id}-citations-heading`;
-
-              return (
-                <div key={currentTurn.id} className="flex flex-col gap-4">
-                  <div className="self-end rounded-2xl border border-cedar-200 bg-parchment px-5 py-3.5 text-base text-cedar-950 shadow-xs sm:max-w-2xl">
-                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-cedar-500">
-                      Your Question
-                    </p>
-                    <p className="mt-1">{currentTurn.question}</p>
+                <section
+                  aria-label="Starter policy questions"
+                  className="rounded-2xl border border-linen bg-parchment/40 p-6 shadow-xs"
+                >
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-cedar-700">
+                    Try a starter question
+                  </p>
+                  <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                    {STARTER_QUESTIONS.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => void submitQuestion(prompt)}
+                        className="rounded-xl border border-cedar-200 bg-cream px-4 py-3 text-left text-sm font-medium text-cedar-900 transition hover:border-terracotta-600 hover:bg-terracotta-50/50 hover:text-terracotta-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
                   </div>
+                </section>
+              </div>
+            )}
 
-                  <article
-                    aria-live="polite"
-                    className="rounded-2xl border border-linen bg-parchment/50 p-6 shadow-xs"
+            {turns.length > 0 && (
+              <section
+                aria-label="Policy conversation"
+                className="flex flex-col gap-6"
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-linen pb-3">
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-cedar-500">
+                    Active Conversation ({turns.length}{" "}
+                    {turns.length === 1 ? "turn" : "turns"})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleNewChat}
+                    className="rounded-full border border-cedar-200 bg-cream px-3.5 py-1.5 text-xs font-semibold text-cedar-700 transition hover:border-terracotta-600 hover:bg-terracotta-50 hover:text-terracotta-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600"
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sage-700">
-                        Policy Assistant
-                      </p>
-                      {currentTurn.status === "retrieving" && (
-                        <span className="text-xs font-medium text-cedar-500">
-                          Searching Policy Passages...
-                        </span>
-                      )}
-                      {currentTurn.status === "streaming" && (
-                        <span className="text-xs font-medium text-sage-700">
-                          Streaming grounded answer...
-                        </span>
-                      )}
-                    </div>
+                    New Chat
+                  </button>
+                </div>
 
-                    {currentTurn.errorMessage && (
-                      <div
-                        role="alert"
-                        className="mt-4 rounded-xl border border-terracotta-200 bg-terracotta-50 px-4 py-3 text-sm text-terracotta-700"
-                      >
-                        {currentTurn.errorMessage}
-                      </div>
-                    )}
+                {turns.map((currentTurn) => {
+                  const hasReferencedCitation = currentTurn.citations.some(
+                    (citation) =>
+                      currentTurn.answer.includes(`[${citation.index}]`),
+                  );
+                  const showCitations =
+                    currentTurn.citations.length > 0 &&
+                    (currentTurn.status !== "complete" ||
+                      hasReferencedCitation);
+                  const highlightedIndexForTurn =
+                    highlightedCitation?.turnId === currentTurn.id
+                      ? highlightedCitation.index
+                      : null;
+                  const citationsHeadingId = `${currentTurn.id}-citations-heading`;
 
-                    {currentTurn.answer && (
-                      <div className="mt-3">
-                        <CitationText
-                          text={currentTurn.answer}
-                          citations={currentTurn.citations}
-                          highlightedCitationIndex={highlightedIndexForTurn}
-                          onSelectCitation={(index) =>
-                            handleSelectCitation(currentTurn.id, index)
-                          }
-                        />
-                      </div>
-                    )}
-
-                    {showCitations && (
-                      <section
-                        aria-labelledby={citationsHeadingId}
-                        className="mt-6 border-t border-linen pt-5"
-                      >
-                        <h2
-                          id={citationsHeadingId}
-                          className="text-sm font-semibold text-cedar-900"
-                        >
-                          Citations ({currentTurn.citations.length})
-                        </h2>
-                        <p className="mt-1 text-xs text-cedar-500">
-                          Select an inline Citation marker or expand any card
-                          below to inspect the exact Policy Passage.
+                  return (
+                    <div key={currentTurn.id} className="flex flex-col gap-4">
+                      <div className="self-end rounded-2xl border border-cedar-200 bg-parchment px-5 py-3.5 text-base text-cedar-950 shadow-xs sm:max-w-2xl">
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-cedar-500">
+                          Your Question
                         </p>
-                        <div className="mt-3 flex flex-col gap-2.5">
-                          {currentTurn.citations.map((citation) => (
-                            <CitationCard
-                              key={citation.index}
-                              idPrefix={currentTurn.id}
-                              citation={citation}
-                              isExpanded={expandedCitations.has(
-                                citationKey(currentTurn.id, citation.index),
-                              )}
-                              isHighlighted={
-                                highlightedIndexForTurn === citation.index
-                              }
-                              onToggle={(index, nextOpen) =>
-                                handleToggleCitation(
-                                  currentTurn.id,
-                                  index,
-                                  nextOpen,
-                                )
+                        <p className="mt-1">{currentTurn.question}</p>
+                      </div>
+
+                      <article
+                        aria-live="polite"
+                        className="rounded-2xl border border-linen bg-parchment/50 p-6 shadow-xs"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sage-700">
+                            Policy Assistant
+                          </p>
+                          {currentTurn.status === "retrieving" && (
+                            <span className="text-xs font-medium text-cedar-500">
+                              Searching Policy Passages...
+                            </span>
+                          )}
+                          {currentTurn.status === "streaming" && (
+                            <span className="text-xs font-medium text-sage-700">
+                              Streaming grounded answer...
+                            </span>
+                          )}
+                        </div>
+
+                        {currentTurn.errorMessage && (
+                          <div
+                            role="alert"
+                            className="mt-4 rounded-xl border border-terracotta-200 bg-terracotta-50 px-4 py-3 text-sm text-terracotta-700"
+                          >
+                            {currentTurn.errorMessage}
+                          </div>
+                        )}
+
+                        {currentTurn.answer && (
+                          <div className="mt-3">
+                            <CitationText
+                              text={currentTurn.answer}
+                              citations={currentTurn.citations}
+                              highlightedCitationIndex={highlightedIndexForTurn}
+                              onSelectCitation={(index) =>
+                                handleSelectCitation(currentTurn.id, index)
                               }
                             />
-                          ))}
-                        </div>
-                      </section>
-                    )}
-                  </article>
-                </div>
-              );
-            })}
-          </section>
-        )}
+                          </div>
+                        )}
 
-        <form
-          onSubmit={(event) => void handleSubmit(event)}
-          className="mt-auto rounded-2xl border border-linen bg-parchment/70 p-4 shadow-xs"
-        >
-          <PolicyFilterBar
-            documents={policyDocuments}
-            selectedDocumentIds={selectedDocumentIds}
-            errorMessage={policyDocumentsError}
-            disabled={isBusy}
-            onToggleDocument={handleToggleDocumentFilter}
-            onClearFilters={handleClearDocumentFilters}
-          />
-          <label
-            htmlFor="policy-question-input"
-            className="block text-xs font-semibold uppercase tracking-[0.14em] text-cedar-700"
-          >
-            Ask a workplace policy question
-          </label>
-          <div className="mt-2 flex flex-col gap-3 sm:flex-row">
-            <input
-              id="policy-question-input"
-              type="text"
-              value={questionInput}
-              onChange={(event) => setQuestionInput(event.target.value)}
-              placeholder="e.g. How many days notice is required for planned vacation?"
-              disabled={isBusy}
-              className="flex-1 rounded-xl border border-cedar-200 bg-cream px-4 py-3 text-base text-cedar-950 placeholder:text-cedar-500 focus:border-terracotta-600 focus:outline-none focus:ring-2 focus:ring-terracotta-200 disabled:opacity-60"
-            />
-            <button
-              type="submit"
-              disabled={isBusy || !questionInput.trim()}
-              className="rounded-xl bg-terracotta-600 px-6 py-3 text-sm font-semibold text-cream transition hover:bg-terracotta-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        {showCitations && (
+                          <section
+                            aria-labelledby={citationsHeadingId}
+                            className="mt-6 border-t border-linen pt-5"
+                          >
+                            <h2
+                              id={citationsHeadingId}
+                              className="text-sm font-semibold text-cedar-900"
+                            >
+                              Citations ({currentTurn.citations.length})
+                            </h2>
+                            <p className="mt-1 text-xs text-cedar-500">
+                              Select an inline Citation marker or expand any
+                              card below to inspect the exact Policy Passage.
+                            </p>
+                            <div className="mt-3 flex flex-col gap-2.5">
+                              {currentTurn.citations.map((citation) => (
+                                <CitationCard
+                                  key={citation.index}
+                                  idPrefix={currentTurn.id}
+                                  citation={citation}
+                                  isExpanded={expandedCitations.has(
+                                    citationKey(currentTurn.id, citation.index),
+                                  )}
+                                  isHighlighted={
+                                    highlightedIndexForTurn === citation.index
+                                  }
+                                  onToggle={(index, nextOpen) =>
+                                    handleToggleCitation(
+                                      currentTurn.id,
+                                      index,
+                                      nextOpen,
+                                    )
+                                  }
+                                />
+                              ))}
+                            </div>
+                          </section>
+                        )}
+                      </article>
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+
+            <form
+              onSubmit={(event) => void handleSubmit(event)}
+              className="mt-auto rounded-2xl border border-linen bg-parchment/70 p-4 shadow-xs"
             >
-              {isBusy ? "Searching..." : "Ask"}
-            </button>
-          </div>
-        </form>
+              <PolicyFilterBar
+                documents={policyDocuments}
+                selectedDocumentIds={selectedDocumentIds}
+                errorMessage={policyDocumentsError}
+                disabled={isBusy}
+                onToggleDocument={handleToggleDocumentFilter}
+                onClearFilters={handleClearDocumentFilters}
+              />
+              <label
+                htmlFor="policy-question-input"
+                className="block text-xs font-semibold uppercase tracking-[0.14em] text-cedar-700"
+              >
+                Ask a workplace policy question
+              </label>
+              <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+                <input
+                  id="policy-question-input"
+                  type="text"
+                  value={questionInput}
+                  onChange={(event) => setQuestionInput(event.target.value)}
+                  placeholder="e.g. How many days notice is required for planned vacation?"
+                  disabled={isBusy}
+                  className="flex-1 rounded-xl border border-cedar-200 bg-cream px-4 py-3 text-base text-cedar-950 placeholder:text-cedar-500 focus:border-terracotta-600 focus:outline-none focus:ring-2 focus:ring-terracotta-200 disabled:opacity-60"
+                />
+                <button
+                  type="submit"
+                  disabled={isBusy || !questionInput.trim()}
+                  className="rounded-xl bg-terracotta-600 px-6 py-3 text-sm font-semibold text-cream transition hover:bg-terracotta-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isBusy ? "Searching..." : "Ask"}
+                </button>
+              </div>
+            </form>
+          </>
+        )}
       </main>
 
       <footer className="border-t border-linen bg-parchment/50">

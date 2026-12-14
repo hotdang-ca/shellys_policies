@@ -1,14 +1,21 @@
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Annotated, Any, Protocol, cast
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, File, HTTPException, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from qdrant_client import QdrantClient
 
 from app.chat import ChatService
 from app.config import Settings
-from app.models import ChatRequest, PolicyDocumentListResponse
+from app.ingestion import IngestionService, derive_document_id
+from app.models import (
+    ChatRequest,
+    DeletePolicyDocumentResponse,
+    IngestionResult,
+    PolicyDocumentListResponse,
+    ReindexResponse,
+)
 from app.providers import GeminiProvider, LLMProvider, SparseBM25Encoder, SparseEncoder
 from app.qdrant_store import PolicyVectorStore, QdrantVectorClient
 
@@ -26,14 +33,31 @@ def _build_qdrant_client(settings: Settings) -> QdrantClient:
     )
 
 
-def _resolve_safe_policy_pdf(policies_dir: Path, filename: str) -> Path:
+def _find_policy_pdf_by_document_id(policies_dir: Path, document_id: str) -> Path | None:
     base_dir = policies_dir.resolve()
-    if not filename or "/" in filename or "\\" in filename or ".." in filename:
+    if not base_dir.is_dir():
+        return None
+    for path in sorted(base_dir.iterdir()):
+        if path.is_file() and path.suffix.lower() == ".pdf":
+            if derive_document_id(path.name) == document_id:
+                return path
+    return None
+
+
+def _resolve_safe_policy_pdf(
+    policies_dir: Path,
+    filename: str,
+    *,
+    require_exists: bool = True,
+) -> Path:
+    base_dir = policies_dir.resolve()
+    cleaned = filename.strip()
+    if not cleaned or "/" in cleaned or "\\" in cleaned or ".." in cleaned:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid Policy Document filename.",
         )
-    candidate = (base_dir / filename).resolve()
+    candidate = (base_dir / cleaned).resolve()
     if not candidate.is_relative_to(base_dir) or candidate.parent != base_dir:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -42,9 +66,9 @@ def _resolve_safe_policy_pdf(policies_dir: Path, filename: str) -> Path:
     if candidate.suffix.lower() != ".pdf":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unsupported Policy Document format.",
+            detail="Only PDF Policy Documents are supported.",
         )
-    if not candidate.is_file():
+    if require_exists and not candidate.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Policy Document not found.",
@@ -71,14 +95,25 @@ def create_app(
         app_settings.qdrant_collection,
     )
 
-    def _get_chat_service() -> ChatService:
+    def _get_sparse_encoder() -> SparseEncoder:
         if not sparse_holder:
             sparse_holder.append(SparseBM25Encoder())
+        return sparse_holder[0]
+
+    def _get_chat_service() -> ChatService:
         return ChatService(
             settings=app_settings,
             store=store,
             llm_provider=provider,
-            sparse_encoder=sparse_holder[0],
+            sparse_encoder=_get_sparse_encoder(),
+        )
+
+    def _get_ingestion_service() -> IngestionService:
+        return IngestionService(
+            settings=app_settings,
+            store=store,
+            llm_provider=provider,
+            sparse_encoder=_get_sparse_encoder(),
         )
 
     app = FastAPI(
@@ -155,6 +190,115 @@ def create_app(
             media_type="application/pdf",
             headers={"Content-Disposition": f'inline; filename="{pdf_path.name}"'},
         )
+
+    @app.post(
+        "/api/policies/upload",
+        response_model=IngestionResult,
+        status_code=status.HTTP_201_CREATED,
+    )
+    async def upload_policy_document(file: Annotated[UploadFile, File()]) -> IngestionResult:
+        policies_dir = app_settings.resolved_policies_dir()
+        target_path = _resolve_safe_policy_pdf(
+            policies_dir,
+            file.filename or "",
+            require_exists=False,
+        )
+
+        content = await file.read(app_settings.max_upload_bytes + 1)
+        if not content:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded Policy Document is empty.",
+            )
+        if len(content) > app_settings.max_upload_bytes:
+            max_mb = max(1, app_settings.max_upload_bytes // (1024 * 1024))
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Policy Document exceeds the {max_mb} MB upload limit.",
+            )
+        if not content.startswith(b"%PDF-"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded Policy Document is not a valid PDF.",
+            )
+
+        document_id = derive_document_id(target_path.name)
+        existing_collision = _find_policy_pdf_by_document_id(policies_dir, document_id)
+        if existing_collision is not None and existing_collision.name != target_path.name:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"A Policy Document with identifier '{document_id}' already exists as "
+                    f"'{existing_collision.name}'. Delete it first or upload using the same "
+                    "filename."
+                ),
+            )
+
+        policies_dir.mkdir(parents=True, exist_ok=True)
+        existed_before = target_path.exists()
+        previous_bytes = target_path.read_bytes() if existed_before else None
+        target_path.write_bytes(content)
+        try:
+            return _get_ingestion_service().ingest_policy_document(target_path)
+        except Exception as exc:
+            if existed_before and previous_bytes is not None:
+                target_path.write_bytes(previous_bytes)
+            elif target_path.exists():
+                target_path.unlink()
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Unable to index Policy Document: {exc}",
+            ) from exc
+
+    @app.delete("/api/policies/{document_id}", response_model=DeletePolicyDocumentResponse)
+    def delete_policy_document(document_id: str) -> DeletePolicyDocumentResponse:
+        policies_dir = app_settings.resolved_policies_dir()
+        pdf_path = _find_policy_pdf_by_document_id(policies_dir, document_id)
+        indexed_docs = store.list_indexed_documents()
+        indexed_match = next(
+            (doc for doc in indexed_docs if doc.document_id == document_id),
+            None,
+        )
+
+        if pdf_path is None and indexed_match is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Policy Document '{document_id}' not found.",
+            )
+
+        store.delete_document_passages(document_id)
+        if pdf_path is not None and pdf_path.exists():
+            pdf_path.unlink()
+
+        resolved_filename = (
+            pdf_path.name
+            if pdf_path is not None
+            else (indexed_match.filename if indexed_match is not None else "")
+        )
+        return DeletePolicyDocumentResponse(
+            document_id=document_id,
+            filename=resolved_filename,
+            deleted=True,
+        )
+
+    @app.post("/api/policies/reindex", response_model=ReindexResponse)
+    def reindex_all_policy_documents() -> ReindexResponse:
+        policies_dir = app_settings.resolved_policies_dir()
+        if not policies_dir.is_dir():
+            return ReindexResponse(documents=[])
+        results = _get_ingestion_service().ingest_directory(policies_dir)
+        return ReindexResponse(documents=results)
+
+    @app.post("/api/policies/{document_id}/reindex", response_model=IngestionResult)
+    def reindex_policy_document(document_id: str) -> IngestionResult:
+        policies_dir = app_settings.resolved_policies_dir()
+        pdf_path = _find_policy_pdf_by_document_id(policies_dir, document_id)
+        if pdf_path is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Policy Document '{document_id}' not found.",
+            )
+        return _get_ingestion_service().ingest_policy_document(pdf_path)
 
     return app
 

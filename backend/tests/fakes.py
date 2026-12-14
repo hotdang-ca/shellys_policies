@@ -1,4 +1,5 @@
 import hashlib
+import json
 import math
 import re
 from collections.abc import Callable, Iterator
@@ -8,6 +9,23 @@ from typing import Any
 import pymupdf
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def parse_sse(raw_body: str) -> list[tuple[str, dict[str, Any]]]:
+    events: list[tuple[str, dict[str, Any]]] = []
+    for block in raw_body.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        event_name = "message"
+        data_lines: list[str] = []
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                event_name = line.removeprefix("event:").strip()
+            elif line.startswith("data:"):
+                data_lines.append(line.removeprefix("data:").strip())
+        if data_lines:
+            events.append((event_name, json.loads("\n".join(data_lines))))
+    return events
 
 
 def write_sample_policy_document(path: Path, html_body: str) -> None:

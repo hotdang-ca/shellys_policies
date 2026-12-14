@@ -68,3 +68,14 @@
     block-size: 0;
   }
 }
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgb(36 23 16 / 0.45);
+  backdrop-filter: blur(2px);
+}

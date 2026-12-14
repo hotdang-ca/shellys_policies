@@ -39,6 +39,16 @@ class PolicyDocumentListResponse(BaseModel):
     documents: list[PolicyDocumentSummary]
 
 
+class DeletePolicyDocumentResponse(BaseModel):
+    document_id: str
+    filename: str
+    deleted: bool = True
+
+
+class ReindexResponse(BaseModel):
+    documents: list[IngestionResult]
+
+
 class Citation(BaseModel):
     index: int = Field(ge=1)
     document_id: str
