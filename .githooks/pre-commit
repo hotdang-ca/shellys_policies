@@ -1,10 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+staged_files="$(git diff --cached --name-only)"
+
 # Never allow private policy documents under data/policies/ to be committed
-if git diff --cached --name-only | grep -E '^data/policies/' | grep -v '^data/policies/\.gitkeep$' >/dev/null 2>&1; then
+if printf '%s\n' "$staged_files" | grep -E '^data/policies/' | grep -v '^data/policies/\.gitkeep$' >/dev/null 2>&1; then
   echo "ERROR: Refusing to commit private files under data/policies/." >&2
   exit 1
 fi
 
-make check
+# Fail fast before running checks if GPG signing is enabled but unavailable in this environment
+if [ "$(git config --bool --get commit.gpgsign 2>/dev/null || echo false)" = "true" ]; then
+  if ! gpg --list-secret-keys >/dev/null 2>&1; then
+    echo "ERROR: commit.gpgsign is enabled, but GPG secret keys are not accessible in this environment." >&2
+    exit 1
+  fi
+fi
+
+run_backend=false
+run_frontend=false
+
+if printf '%s\n' "$staged_files" | grep -Eq '^(backend/|Makefile|\.github/)'; then
+  run_backend=true
+fi
+
+if printf '%s\n' "$staged_files" | grep -Eq '^(frontend/|Makefile|\.github/)'; then
+  run_frontend=true
+fi
+
+if [ "$run_backend" = true ]; then
+  make check-backend
+fi
+
+if [ "$run_frontend" = true ]; then
+  make check-frontend
+fi

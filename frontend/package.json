@@ -9,7 +9,7 @@
     "lint": "biome check src",
     "format": "biome check --write src",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "NODE_OPTIONS=--no-experimental-webstorage vitest run",
     "test:watch": "vitest",
     "preview": "vite preview"
   },
