@@ -38,11 +38,15 @@ class FakeLLMProvider:
         *,
         embedding_dim: int = 64,
         answer_factory: Callable[[str, str], list[str]] | None = None,
+        contextualize_factory: Callable[[str, str], str] | None = None,
     ) -> None:
         self.embedding_dim = embedding_dim
         self._answer_factory = answer_factory
+        self._contextualize_factory = contextualize_factory
         self.last_system_prompt: str | None = None
         self.last_user_prompt: str | None = None
+        self.contextualize_calls: list[tuple[str, str]] = []
+        self.embedded_queries: list[str] = []
 
     def _embed_one(self, text: str) -> list[float]:
         vec = [0.0] * self.embedding_dim
@@ -65,7 +69,14 @@ class FakeLLMProvider:
         return [self._embed_one(text) for text in texts]
 
     def embed_query(self, query: str) -> list[float]:
+        self.embedded_queries.append(query)
         return self._embed_one(query)
+
+    def contextualize_query(self, *, system_prompt: str, user_prompt: str) -> str:
+        self.contextualize_calls.append((system_prompt, user_prompt))
+        if self._contextualize_factory is not None:
+            return self._contextualize_factory(system_prompt, user_prompt)
+        return user_prompt
 
     def stream_answer(self, *, system_prompt: str, user_prompt: str) -> Iterator[str]:
         self.last_system_prompt = system_prompt

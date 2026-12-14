@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] Sending a follow-up question with prior conversation turns triggers query contextualization so Qdrant receives a standalone search query rather than the ambiguous follow-up fragment.
-- [ ] Single-turn questions skip the contextualization call to avoid unnecessary latency.
-- [ ] The chat thread persists across browser refreshes using `localStorage`, and clicking "New Chat" clears the active thread and returns to the empty state.
-- [ ] An empty chat displays 3–4 realistic starter policy questions that submit immediately when clicked.
-- [ ] Backend tests verify contextualization is invoked for multi-turn requests and skipped for single-turn requests; frontend tests verify `localStorage` persistence, starter prompts, and "New Chat" reset behavior.
+- [x] Sending a follow-up question with prior conversation turns triggers query contextualization so Qdrant receives a standalone search query rather than the ambiguous follow-up fragment.
+- [x] Single-turn questions skip the contextualization call to avoid unnecessary latency.
+- [x] The chat thread persists across browser refreshes using `localStorage`, and clicking "New Chat" clears the active thread and returns to the empty state.
+- [x] An empty chat displays 3–4 realistic starter policy questions that submit immediately when clicked.
+- [x] Backend tests verify contextualization is invoked for multi-turn requests and skipped for single-turn requests; frontend tests verify `localStorage` persistence, starter prompts, and "New Chat" reset behavior.

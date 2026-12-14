@@ -141,6 +141,8 @@ class LLMProvider(Protocol):
 
     def embed_query(self, query: str) -> list[float]: ...
 
+    def contextualize_query(self, *, system_prompt: str, user_prompt: str) -> str: ...
+
     def stream_answer(self, *, system_prompt: str, user_prompt: str) -> Iterator[str]: ...
 
 
@@ -232,6 +234,18 @@ class GeminiProvider:
         if not embeddings or not embeddings[0].values:
             raise RuntimeError("Gemini returned an empty query embedding.")
         return list(embeddings[0].values)
+
+    def contextualize_query(self, *, system_prompt: str, user_prompt: str) -> str:
+        client = self._get_client()
+        response = client.models.generate_content(
+            model=self._chat_model,
+            contents=user_prompt,
+            config=genai_types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                temperature=0.0,
+            ),
+        )
+        return (response.text or "").strip()
 
     def stream_answer(self, *, system_prompt: str, user_prompt: str) -> Iterator[str]:
         client = self._get_client()

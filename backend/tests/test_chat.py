@@ -82,6 +82,106 @@ def test_chat_streams_grounded_answer_with_citations_over_sse(tmp_path: Path) ->
     tokens = "".join(payload["text"] for name, payload in events if name == "token")
     assert "14 calendar days" in tokens
     assert "[1]" in tokens
+    assert provider.contextualize_calls == []
+
+
+def test_chat_contextualizes_multi_turn_follow_up_before_qdrant_retrieval(tmp_path: Path) -> None:
+    write_sample_policy_document(
+        tmp_path / "01_handbook.pdf",
+        """
+        <h1>Employee Handbook</h1>
+        <h2>1. Employment Classifications</h2>
+        <p>Full-Time Staff are scheduled 32 or more hours per week and receive
+        extended health benefits.</p>
+        <p>Part-Time Staff are scheduled fewer than 32 hours per week and receive
+        statutory holiday pay and shift meal benefits from day one.</p>
+        <h2>2. Dress Code</h2>
+        <p>Closed-toe non-slip black shoes are required for all shifts.</p>
+        """,
+    )
+    qdrant = QdrantClient(":memory:")
+    settings = Settings(policies_dir=tmp_path)
+    rewritten_query = "What benefits and hours apply to part-time staff?"
+    provider = FakeLLMProvider(
+        contextualize_factory=lambda _sys, _usr: rewritten_query,
+        answer_factory=lambda _sys, _usr: [
+            "Part-Time Staff are scheduled fewer than 32 hours per week and receive "
+            "statutory holiday pay and shift meal benefits [1]."
+        ],
+    )
+    assert run_cli([], settings=settings, qdrant_client=qdrant, llm_provider=provider) == 0
+
+    app = create_app(settings=settings, qdrant_client=qdrant, llm_provider=provider)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/chat",
+        json={
+            "messages": [
+                {"role": "user", "content": "What are the benefits for full-time staff?"},
+                {
+                    "role": "assistant",
+                    "content": (
+                        "Full-Time Staff work 32+ hours and receive extended health benefits [1]."
+                    ),
+                },
+                {"role": "user", "content": "What about part-time staff?"},
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    assert len(provider.contextualize_calls) == 1
+    _ctx_sys, ctx_user = provider.contextualize_calls[0]
+    assert "What are the benefits for full-time staff?" in ctx_user
+    assert "What about part-time staff?" in ctx_user
+    assert provider.embedded_queries == [rewritten_query]
+
+    events = _parse_sse(response.text)
+    meta_payload = events[0][1]
+    assert meta_payload["query"] == rewritten_query
+    assert len(meta_payload["citations"]) >= 1
+    assert "Part-Time Staff" in meta_payload["citations"][0]["text"]
+    tokens = "".join(payload["text"] for name, payload in events if name == "token")
+    assert "statutory holiday pay" in tokens
+    assert events[-1][0] == "done"
+
+
+def test_chat_falls_back_to_latest_message_when_contextualization_returns_blank(
+    tmp_path: Path,
+) -> None:
+    write_sample_policy_document(
+        tmp_path / "01_handbook.pdf",
+        """
+        <h1>Employee Handbook</h1>
+        <h2>1. Dress Code</h2>
+        <p>Closed-toe non-slip black shoes are required for all shifts.</p>
+        """,
+    )
+    qdrant = QdrantClient(":memory:")
+    settings = Settings(policies_dir=tmp_path)
+    provider = FakeLLMProvider(contextualize_factory=lambda _sys, _usr: "   ")
+    assert run_cli([], settings=settings, qdrant_client=qdrant, llm_provider=provider) == 0
+
+    app = create_app(settings=settings, qdrant_client=qdrant, llm_provider=provider)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/chat",
+        json={
+            "messages": [
+                {"role": "user", "content": "Tell me about the handbook."},
+                {"role": "assistant", "content": "It covers workplace policies [1]."},
+                {"role": "user", "content": "What shoes are required?"},
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    assert len(provider.contextualize_calls) == 1
+    assert provider.embedded_queries == ["What shoes are required?"]
+    events = _parse_sse(response.text)
+    assert events[0][1]["query"] == "What shoes are required?"
 
 
 def test_chat_refuses_honestly_when_no_policy_passages_are_indexed(tmp_path: Path) -> None:

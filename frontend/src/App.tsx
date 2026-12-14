@@ -6,18 +6,37 @@ import {
   useState,
 } from "react";
 
-import { type Citation, streamChatQuestion } from "./api/chat";
+import { type ChatMessagePayload, streamChatQuestion } from "./api/chat";
 import { fetchSystemHealth, type SystemHealthState } from "./api/health";
-import { CitationCard } from "./components/CitationCard";
+import { CitationCard, getCitationCardId } from "./components/CitationCard";
 import { CitationText } from "./components/CitationText";
+import {
+  type ChatTurn,
+  clearChatHistory,
+  loadChatHistory,
+  saveChatHistory,
+} from "./storage/chatHistory";
 
-interface ChatTurn {
-  question: string;
-  answer: string;
-  citations: Citation[];
-  status: "retrieving" | "streaming" | "complete" | "error";
-  errorMessage: string | null;
+function createTurnId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return `turn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
+
+function citationKey(turnId: string, index: number): string {
+  return `${turnId}:${index}`;
+}
+
+const STARTER_QUESTIONS: readonly string[] = [
+  "How many days notice is required for planned vacation?",
+  "What are the benefits for full-time staff?",
+  "What is the dress code for kitchen and front-of-house staff?",
+  "When do staff qualify for a complimentary shift meal?",
+];
 
 function StatusBadge({
   label,
@@ -56,14 +75,19 @@ function StatusBadge({
 export default function App() {
   const [health, setHealth] = useState<SystemHealthState>({ kind: "loading" });
   const [questionInput, setQuestionInput] = useState("");
-  const [turn, setTurn] = useState<ChatTurn | null>(null);
-  const [expandedCitations, setExpandedCitations] = useState<Set<number>>(
+  const [turns, setTurns] = useState<ChatTurn[]>(() => loadChatHistory());
+  const [expandedCitations, setExpandedCitations] = useState<Set<string>>(
     () => new Set(),
   );
-  const [highlightedCitation, setHighlightedCitation] = useState<number | null>(
-    null,
-  );
+  const [highlightedCitation, setHighlightedCitation] = useState<{
+    turnId: string;
+    index: number;
+  } | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    saveChatHistory(turns);
+  }, [turns]);
 
   const checkHealth = useCallback(async (signal?: AbortSignal) => {
     setHealth({ kind: "loading" });
@@ -87,27 +111,29 @@ export default function App() {
     };
   }, [checkHealth]);
 
-  const handleSelectCitation = useCallback((index: number) => {
+  const handleSelectCitation = useCallback((turnId: string, index: number) => {
+    const key = citationKey(turnId, index);
     setExpandedCitations((prev) => {
       const next = new Set(prev);
-      next.add(index);
+      next.add(key);
       return next;
     });
-    setHighlightedCitation(index);
-    const card = document.getElementById(`citation-card-${index}`);
+    setHighlightedCitation({ turnId, index });
+    const card = document.getElementById(getCitationCardId(index, turnId));
     if (card && typeof card.scrollIntoView === "function") {
       card.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, []);
 
   const handleToggleCitation = useCallback(
-    (index: number, nextOpen: boolean) => {
+    (turnId: string, index: number, nextOpen: boolean) => {
+      const key = citationKey(turnId, index);
       setExpandedCitations((prev) => {
         const next = new Set(prev);
         if (nextOpen) {
-          next.add(index);
+          next.add(key);
         } else {
-          next.delete(index);
+          next.delete(key);
         }
         return next;
       });
@@ -115,9 +141,8 @@ export default function App() {
     [],
   );
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = questionInput.trim();
+  const submitQuestion = async (rawQuestion: string) => {
+    const trimmed = rawQuestion.trim();
     if (!trimmed) {
       return;
     }
@@ -126,54 +151,71 @@ export default function App() {
     const controller = new AbortController();
     chatAbortRef.current = controller;
 
-    setExpandedCitations(new Set());
-    setHighlightedCitation(null);
-    setTurn({
-      question: trimmed,
-      answer: "",
-      citations: [],
-      status: "retrieving",
-      errorMessage: null,
+    const priorMessages: ChatMessagePayload[] = turns.flatMap((priorTurn) => {
+      if (priorTurn.status !== "complete" || !priorTurn.answer.trim()) {
+        return [];
+      }
+      return [
+        { role: "user" as const, content: priorTurn.question },
+        { role: "assistant" as const, content: priorTurn.answer },
+      ];
     });
+    const requestMessages: ChatMessagePayload[] = [
+      ...priorMessages,
+      { role: "user", content: trimmed },
+    ];
+
+    const turnId = createTurnId();
+    const updateCurrentTurn = (updater: (turn: ChatTurn) => ChatTurn) => {
+      setTurns((prev) =>
+        prev.map((item) => (item.id === turnId ? updater(item) : item)),
+      );
+    };
+
+    setTurns((prev) => [
+      ...prev,
+      {
+        id: turnId,
+        question: trimmed,
+        answer: "",
+        citations: [],
+        status: "retrieving",
+        errorMessage: null,
+      },
+    ]);
     setQuestionInput("");
 
     try {
       await streamChatQuestion(
-        [{ role: "user", content: trimmed }],
+        requestMessages,
         {
           onMeta: (meta) => {
-            setTurn((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    citations: meta.citations,
-                    status: "streaming",
-                  }
-                : prev,
-            );
+            updateCurrentTurn((current) => ({
+              ...current,
+              citations: meta.citations,
+              status: "streaming",
+            }));
           },
           onToken: (text) => {
-            setTurn((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    answer: prev.answer + text,
-                    status: "streaming",
-                  }
-                : prev,
-            );
+            updateCurrentTurn((current) => ({
+              ...current,
+              answer: current.answer + text,
+              status: "streaming",
+            }));
           },
           onDone: () => {
-            setTurn((prev) =>
-              prev && prev.status !== "error"
-                ? { ...prev, status: "complete" }
-                : prev,
+            updateCurrentTurn((current) =>
+              current.status !== "error"
+                ? { ...current, status: "complete" }
+                : current,
             );
           },
           onError: (message) => {
-            setTurn((prev) =>
-              prev ? { ...prev, status: "error", errorMessage: message } : prev,
-            );
+            updateCurrentTurn((current) => ({
+              ...current,
+              status: "error",
+              errorMessage: message,
+            }));
           },
         },
         controller.signal,
@@ -182,28 +224,33 @@ export default function App() {
       if (err instanceof DOMException && err.name === "AbortError") {
         return;
       }
-      setTurn((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: "error",
-              errorMessage:
-                "Unable to reach the policy assistant. Please check that the backend is running and try again.",
-            }
-          : prev,
-      );
+      updateCurrentTurn((current) => ({
+        ...current,
+        status: "error",
+        errorMessage:
+          "Unable to reach the policy assistant. Please check that the backend is running and try again.",
+      }));
     }
   };
 
-  const isBusy = turn?.status === "retrieving" || turn?.status === "streaming";
-  const hasReferencedCitation =
-    turn?.citations.some((citation) =>
-      turn.answer.includes(`[${citation.index}]`),
-    ) ?? false;
-  const showCitations =
-    turn !== null &&
-    turn.citations.length > 0 &&
-    (turn.status !== "complete" || hasReferencedCitation);
+  const handleNewChat = useCallback(() => {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    setTurns([]);
+    setExpandedCitations(new Set());
+    setHighlightedCitation(null);
+    setQuestionInput("");
+    clearChatHistory();
+  }, []);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await submitQuestion(questionInput);
+  };
+
+  const isBusy = turns.some(
+    (item) => item.status === "retrieving" || item.status === "streaming",
+  );
 
   return (
     <div className="min-h-screen bg-cream text-cedar-950 flex flex-col">
@@ -276,104 +323,173 @@ export default function App() {
           </section>
         )}
 
-        {!turn && (
-          <section className="rounded-2xl border border-linen bg-parchment/60 p-7 shadow-xs">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sage-700">
-              Workplace Policy Assistant
-            </p>
-            <h2 className="mt-2 text-2xl font-medium text-cedar-900 sm:text-3xl">
-              Grounded answers from our Policy Documents, cited to the page.
-            </h2>
-            <p className="mt-3 max-w-2xl text-base leading-relaxed text-cedar-700">
-              Ask plain-language questions about scheduling, time-off notice,
-              kitchen food safety, or opening and closing procedures. Every
-              answer cites the exact Policy Passages supporting it and flags
-              conflicting rules for management confirmation.
-            </p>
-          </section>
+        {turns.length === 0 && (
+          <div className="flex flex-col gap-5">
+            <section className="rounded-2xl border border-linen bg-parchment/60 p-7 shadow-xs">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sage-700">
+                Workplace Policy Assistant
+              </p>
+              <h2 className="mt-2 text-2xl font-medium text-cedar-900 sm:text-3xl">
+                Grounded answers from our Policy Documents, cited to the page.
+              </h2>
+              <p className="mt-3 max-w-2xl text-base leading-relaxed text-cedar-700">
+                Ask plain-language questions about scheduling, time-off notice,
+                kitchen food safety, or opening and closing procedures. Every
+                answer cites the exact Policy Passages supporting it and flags
+                conflicting rules for management confirmation.
+              </p>
+            </section>
+
+            <section
+              aria-label="Starter policy questions"
+              className="rounded-2xl border border-linen bg-parchment/40 p-6 shadow-xs"
+            >
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-cedar-700">
+                Try a starter question
+              </p>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                {STARTER_QUESTIONS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => void submitQuestion(prompt)}
+                    className="rounded-xl border border-cedar-200 bg-cream px-4 py-3 text-left text-sm font-medium text-cedar-900 transition hover:border-terracotta-600 hover:bg-terracotta-50/50 hover:text-terracotta-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
         )}
 
-        {turn && (
+        {turns.length > 0 && (
           <section
             aria-label="Policy conversation"
-            className="flex flex-col gap-5"
+            className="flex flex-col gap-6"
           >
-            <div className="self-end rounded-2xl border border-cedar-200 bg-parchment px-5 py-3.5 text-base text-cedar-950 shadow-xs sm:max-w-2xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-cedar-500">
-                Your Question
+            <div className="flex items-center justify-between gap-3 border-b border-linen pb-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-cedar-500">
+                Active Conversation ({turns.length}{" "}
+                {turns.length === 1 ? "turn" : "turns"})
               </p>
-              <p className="mt-1">{turn.question}</p>
+              <button
+                type="button"
+                onClick={handleNewChat}
+                className="rounded-full border border-cedar-200 bg-cream px-3.5 py-1.5 text-xs font-semibold text-cedar-700 transition hover:border-terracotta-600 hover:bg-terracotta-50 hover:text-terracotta-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600"
+              >
+                New Chat
+              </button>
             </div>
 
-            <article
-              aria-live="polite"
-              className="rounded-2xl border border-linen bg-parchment/50 p-6 shadow-xs"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sage-700">
-                  Policy Assistant
-                </p>
-                {turn.status === "retrieving" && (
-                  <span className="text-xs font-medium text-cedar-500">
-                    Searching Policy Passages...
-                  </span>
-                )}
-                {turn.status === "streaming" && (
-                  <span className="text-xs font-medium text-sage-700">
-                    Streaming grounded answer...
-                  </span>
-                )}
-              </div>
+            {turns.map((currentTurn) => {
+              const hasReferencedCitation = currentTurn.citations.some(
+                (citation) =>
+                  currentTurn.answer.includes(`[${citation.index}]`),
+              );
+              const showCitations =
+                currentTurn.citations.length > 0 &&
+                (currentTurn.status !== "complete" || hasReferencedCitation);
+              const highlightedIndexForTurn =
+                highlightedCitation?.turnId === currentTurn.id
+                  ? highlightedCitation.index
+                  : null;
+              const citationsHeadingId = `${currentTurn.id}-citations-heading`;
 
-              {turn.errorMessage && (
-                <div
-                  role="alert"
-                  className="mt-4 rounded-xl border border-terracotta-200 bg-terracotta-50 px-4 py-3 text-sm text-terracotta-700"
-                >
-                  {turn.errorMessage}
-                </div>
-              )}
-
-              {turn.answer && (
-                <div className="mt-3">
-                  <CitationText
-                    text={turn.answer}
-                    citations={turn.citations}
-                    highlightedCitationIndex={highlightedCitation}
-                    onSelectCitation={handleSelectCitation}
-                  />
-                </div>
-              )}
-
-              {showCitations && (
-                <section
-                  aria-labelledby="citations-heading"
-                  className="mt-6 border-t border-linen pt-5"
-                >
-                  <h2
-                    id="citations-heading"
-                    className="text-sm font-semibold text-cedar-900"
-                  >
-                    Citations ({turn.citations.length})
-                  </h2>
-                  <p className="mt-1 text-xs text-cedar-500">
-                    Select an inline Citation marker or expand any card below to
-                    inspect the exact Policy Passage.
-                  </p>
-                  <div className="mt-3 flex flex-col gap-2.5">
-                    {turn.citations.map((citation) => (
-                      <CitationCard
-                        key={citation.index}
-                        citation={citation}
-                        isExpanded={expandedCitations.has(citation.index)}
-                        isHighlighted={highlightedCitation === citation.index}
-                        onToggle={handleToggleCitation}
-                      />
-                    ))}
+              return (
+                <div key={currentTurn.id} className="flex flex-col gap-4">
+                  <div className="self-end rounded-2xl border border-cedar-200 bg-parchment px-5 py-3.5 text-base text-cedar-950 shadow-xs sm:max-w-2xl">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-cedar-500">
+                      Your Question
+                    </p>
+                    <p className="mt-1">{currentTurn.question}</p>
                   </div>
-                </section>
-              )}
-            </article>
+
+                  <article
+                    aria-live="polite"
+                    className="rounded-2xl border border-linen bg-parchment/50 p-6 shadow-xs"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sage-700">
+                        Policy Assistant
+                      </p>
+                      {currentTurn.status === "retrieving" && (
+                        <span className="text-xs font-medium text-cedar-500">
+                          Searching Policy Passages...
+                        </span>
+                      )}
+                      {currentTurn.status === "streaming" && (
+                        <span className="text-xs font-medium text-sage-700">
+                          Streaming grounded answer...
+                        </span>
+                      )}
+                    </div>
+
+                    {currentTurn.errorMessage && (
+                      <div
+                        role="alert"
+                        className="mt-4 rounded-xl border border-terracotta-200 bg-terracotta-50 px-4 py-3 text-sm text-terracotta-700"
+                      >
+                        {currentTurn.errorMessage}
+                      </div>
+                    )}
+
+                    {currentTurn.answer && (
+                      <div className="mt-3">
+                        <CitationText
+                          text={currentTurn.answer}
+                          citations={currentTurn.citations}
+                          highlightedCitationIndex={highlightedIndexForTurn}
+                          onSelectCitation={(index) =>
+                            handleSelectCitation(currentTurn.id, index)
+                          }
+                        />
+                      </div>
+                    )}
+
+                    {showCitations && (
+                      <section
+                        aria-labelledby={citationsHeadingId}
+                        className="mt-6 border-t border-linen pt-5"
+                      >
+                        <h2
+                          id={citationsHeadingId}
+                          className="text-sm font-semibold text-cedar-900"
+                        >
+                          Citations ({currentTurn.citations.length})
+                        </h2>
+                        <p className="mt-1 text-xs text-cedar-500">
+                          Select an inline Citation marker or expand any card
+                          below to inspect the exact Policy Passage.
+                        </p>
+                        <div className="mt-3 flex flex-col gap-2.5">
+                          {currentTurn.citations.map((citation) => (
+                            <CitationCard
+                              key={citation.index}
+                              idPrefix={currentTurn.id}
+                              citation={citation}
+                              isExpanded={expandedCitations.has(
+                                citationKey(currentTurn.id, citation.index),
+                              )}
+                              isHighlighted={
+                                highlightedIndexForTurn === citation.index
+                              }
+                              onToggle={(index, nextOpen) =>
+                                handleToggleCitation(
+                                  currentTurn.id,
+                                  index,
+                                  nextOpen,
+                                )
+                              }
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </article>
+                </div>
+              );
+            })}
           </section>
         )}
 

@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from app.config import Settings
 from app.models import (
     ChatErrorEvent,
+    ChatMessage,
     ChatMetaEvent,
     ChatRequest,
     ChatTokenEvent,
@@ -30,6 +31,14 @@ GROUNDED_SYSTEM_PROMPT = (
     "5. Keep answers clear, concise, and practical for busy restaurant staff."
 )
 
+CONTEXTUALIZE_SYSTEM_PROMPT = (
+    "You rewrite follow-up workplace policy questions into clear, standalone search queries "
+    "for Shelly's Indigenous Bistro Policy Documents.\n"
+    "Given the prior conversation and the latest user message, return ONLY the rewritten "
+    "standalone search query as a single concise sentence with no preamble, quotes, or "
+    "explanation. If the latest message is already self-contained, return it unchanged."
+)
+
 NO_PASSAGES_REFUSAL = (
     "I could not find any relevant Policy Passages in the indexed Policy Documents to answer "
     "that question. Because the indexed Policy Documents do not cover this topic, please confirm "
@@ -39,6 +48,22 @@ NO_PASSAGES_REFUSAL = (
 
 def _format_sse(event: str, payload: dict[str, object]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload)}\n\n"
+
+
+def build_contextualize_prompt(
+    prior_messages: list[ChatMessage],
+    latest_question: str,
+) -> str:
+    history_lines = [
+        f"{'Staff' if msg.role == 'user' else 'Assistant'}: {msg.content.strip()}"
+        for msg in prior_messages[-6:]
+    ]
+    history_block = "\n".join(history_lines)
+    return (
+        f"Conversation history:\n{history_block}\n\n"
+        f"Latest follow-up question: {latest_question}\n\n"
+        "Standalone search query:"
+    )
 
 
 def build_user_prompt(question: str, citations: list[Citation]) -> str:
@@ -77,9 +102,20 @@ class ChatService:
 
     def stream_chat(self, request: ChatRequest) -> Iterator[str]:
         latest_message = request.messages[-1].content.strip()
+        prior_messages = request.messages[:-1]
         try:
-            dense_vector = self._llm_provider.embed_query(latest_message)
-            sparse_vector = self._sparse_encoder.encode_query(latest_message)
+            if prior_messages:
+                contextualize_prompt = build_contextualize_prompt(prior_messages, latest_message)
+                rewritten = self._llm_provider.contextualize_query(
+                    system_prompt=CONTEXTUALIZE_SYSTEM_PROMPT,
+                    user_prompt=contextualize_prompt,
+                ).strip()
+                search_query = rewritten or latest_message
+            else:
+                search_query = latest_message
+
+            dense_vector = self._llm_provider.embed_query(search_query)
+            sparse_vector = self._sparse_encoder.encode_query(search_query)
             citations = self._store.search_hybrid(
                 dense_vector=dense_vector,
                 sparse_vector=sparse_vector,
@@ -90,7 +126,7 @@ class ChatService:
             yield _format_sse("error", error_event.model_dump())
             return
 
-        meta_event = ChatMetaEvent(query=latest_message, citations=citations)
+        meta_event = ChatMetaEvent(query=search_query, citations=citations)
         yield _format_sse("meta", meta_event.model_dump())
 
         if not citations:
@@ -99,7 +135,7 @@ class ChatService:
             yield _format_sse("done", {})
             return
 
-        user_prompt = build_user_prompt(latest_message, citations)
+        user_prompt = build_user_prompt(search_query, citations)
         try:
             for chunk in self._llm_provider.stream_answer(
                 system_prompt=GROUNDED_SYSTEM_PROMPT,

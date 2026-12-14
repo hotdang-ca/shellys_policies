@@ -24,6 +24,7 @@ class _FakeStreamChunk:
 class _FakeModelsAPI:
     def __init__(self) -> None:
         self.embed_calls: list[dict[str, Any]] = []
+        self.generate_calls: list[dict[str, Any]] = []
         self.stream_calls: list[dict[str, Any]] = []
 
     def embed_content(
@@ -38,6 +39,16 @@ class _FakeModelsAPI:
         return _FakeEmbedResponse(
             embeddings=[_FakeEmbedding(values=[float(idx), 1.0]) for idx, _ in enumerate(items)]
         )
+
+    def generate_content(
+        self,
+        *,
+        model: str,
+        contents: str,
+        config: Any,
+    ) -> _FakeStreamChunk:
+        self.generate_calls.append({"model": model, "contents": contents, "config": config})
+        return _FakeStreamChunk(text="  What benefits apply to part-time staff?  ")
 
     def generate_content_stream(
         self,
@@ -99,6 +110,27 @@ def test_gemini_embed_query_uses_retrieval_query_task_type() -> None:
     assert vector == [0.0, 1.0]
     assert len(fake_client.models.embed_calls) == 1
     assert fake_client.models.embed_calls[0]["config"].task_type == "RETRIEVAL_QUERY"
+
+
+def test_gemini_contextualize_query_returns_trimmed_standalone_query() -> None:
+    fake_client = _FakeGenAIClient()
+    provider = GeminiProvider(
+        api_key="test-key",
+        chat_model="gemini-2.5-flash",
+        client=fake_client,
+    )
+
+    rewritten = provider.contextualize_query(
+        system_prompt="Rewrite follow-up questions.",
+        user_prompt="Latest follow-up question: What about part-time staff?",
+    )
+
+    assert rewritten == "What benefits apply to part-time staff?"
+    assert len(fake_client.models.generate_calls) == 1
+    call = fake_client.models.generate_calls[0]
+    assert call["model"] == "gemini-2.5-flash"
+    assert call["config"].system_instruction == "Rewrite follow-up questions."
+    assert call["config"].temperature == 0.0
 
 
 def test_gemini_stream_answer_yields_non_empty_text_chunks() -> None:

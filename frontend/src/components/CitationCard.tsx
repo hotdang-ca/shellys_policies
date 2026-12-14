@@ -3,20 +3,30 @@ import { getPolicyDocumentUrl } from "../api/chat";
 
 interface CitationCardProps {
   citation: Citation;
+  idPrefix?: string;
   isExpanded: boolean;
   isHighlighted: boolean;
   onToggle: (index: number, nextOpen: boolean) => void;
 }
 
+export function getCitationCardId(index: number, idPrefix?: string): string {
+  return idPrefix
+    ? `${idPrefix}-citation-card-${index}`
+    : `citation-card-${index}`;
+}
+
 export function CitationCard({
   citation,
+  idPrefix,
   isExpanded,
   isHighlighted,
   onToggle,
 }: CitationCardProps) {
+  const cardId = getCitationCardId(citation.index, idPrefix);
+
   return (
     <details
-      id={`citation-card-${citation.index}`}
+      id={cardId}
       data-testid={`citation-card-${citation.index}`}
       data-highlighted={isHighlighted ? "true" : undefined}
       open={isExpanded}
