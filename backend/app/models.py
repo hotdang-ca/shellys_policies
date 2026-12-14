@@ -37,6 +37,12 @@ class PolicyDocumentSummary(BaseModel):
 
 class PolicyDocumentListResponse(BaseModel):
     documents: list[PolicyDocumentSummary]
+    read_only_mode: bool = False
+
+
+class AdminVerifyResponse(BaseModel):
+    authorized: bool
+    read_only_mode: bool
 
 
 class DeletePolicyDocumentResponse(BaseModel):

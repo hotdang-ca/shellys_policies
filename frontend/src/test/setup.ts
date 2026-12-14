@@ -28,22 +28,29 @@ class MemoryStorage implements Storage {
   }
 }
 
-if (
-  typeof window !== "undefined" &&
-  typeof window.localStorage?.getItem !== "function"
-) {
-  const storage = new MemoryStorage();
-  Object.defineProperty(window, "localStorage", {
-    value: storage,
-    configurable: true,
-    writable: true,
-  });
-  Object.defineProperty(globalThis, "localStorage", {
-    value: storage,
-    configurable: true,
-    writable: true,
-  });
+function installMemoryStorageIfMissing(
+  property: "localStorage" | "sessionStorage",
+): void {
+  if (
+    typeof window !== "undefined" &&
+    typeof window[property]?.getItem !== "function"
+  ) {
+    const storage = new MemoryStorage();
+    Object.defineProperty(window, property, {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, property, {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+  }
 }
+
+installMemoryStorageIfMissing("localStorage");
+installMemoryStorageIfMissing("sessionStorage");
 
 if (
   typeof HTMLDialogElement !== "undefined" &&

@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 6
     max_upload_bytes: int = 20 * 1024 * 1024
 
+    read_only_mode: bool = False
+    admin_passcode: str = ""
+
     def resolved_policies_dir(self) -> Path:
         if self.policies_dir.is_absolute():
             return self.policies_dir.resolve()

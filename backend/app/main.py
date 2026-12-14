@@ -1,7 +1,8 @@
+import hmac
 from pathlib import Path
 from typing import Annotated, Any, Protocol, cast
 
-from fastapi import FastAPI, File, HTTPException, UploadFile, status
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from qdrant_client import QdrantClient
@@ -10,6 +11,7 @@ from app.chat import ChatService
 from app.config import Settings
 from app.ingestion import IngestionService, derive_document_id
 from app.models import (
+    AdminVerifyResponse,
     ChatRequest,
     DeletePolicyDocumentResponse,
     IngestionResult,
@@ -116,6 +118,26 @@ def create_app(
             sparse_encoder=_get_sparse_encoder(),
         )
 
+    def _require_admin_access(
+        x_admin_passcode: Annotated[str | None, Header(alias="X-Admin-Passcode")] = None,
+    ) -> None:
+        if not app_settings.read_only_mode:
+            return
+        configured_passcode = app_settings.admin_passcode
+        if not configured_passcode:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Policy Manager is in read-only mode and admin unlock is not configured.",
+            )
+        if not x_admin_passcode or not hmac.compare_digest(
+            x_admin_passcode.encode("utf-8"),
+            configured_passcode.encode("utf-8"),
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid or missing admin passcode.",
+            )
+
     app = FastAPI(
         title="Shelly's Policies API",
         version="0.1.0",
@@ -180,7 +202,21 @@ def create_app(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=f"Unable to list indexed Policy Documents: {exc}",
             ) from exc
-        return PolicyDocumentListResponse(documents=documents)
+        return PolicyDocumentListResponse(
+            documents=documents,
+            read_only_mode=app_settings.read_only_mode,
+        )
+
+    @app.post(
+        "/api/admin/verify",
+        response_model=AdminVerifyResponse,
+        dependencies=[Depends(_require_admin_access)],
+    )
+    def verify_admin_passcode() -> AdminVerifyResponse:
+        return AdminVerifyResponse(
+            authorized=True,
+            read_only_mode=app_settings.read_only_mode,
+        )
 
     @app.get("/api/policies/documents/{filename:path}")
     def get_policy_document(filename: str) -> FileResponse:
@@ -195,6 +231,7 @@ def create_app(
         "/api/policies/upload",
         response_model=IngestionResult,
         status_code=status.HTTP_201_CREATED,
+        dependencies=[Depends(_require_admin_access)],
     )
     async def upload_policy_document(file: Annotated[UploadFile, File()]) -> IngestionResult:
         policies_dir = app_settings.resolved_policies_dir()
@@ -250,7 +287,11 @@ def create_app(
                 detail=f"Unable to index Policy Document: {exc}",
             ) from exc
 
-    @app.delete("/api/policies/{document_id}", response_model=DeletePolicyDocumentResponse)
+    @app.delete(
+        "/api/policies/{document_id}",
+        response_model=DeletePolicyDocumentResponse,
+        dependencies=[Depends(_require_admin_access)],
+    )
     def delete_policy_document(document_id: str) -> DeletePolicyDocumentResponse:
         policies_dir = app_settings.resolved_policies_dir()
         pdf_path = _find_policy_pdf_by_document_id(policies_dir, document_id)
@@ -281,7 +322,11 @@ def create_app(
             deleted=True,
         )
 
-    @app.post("/api/policies/reindex", response_model=ReindexResponse)
+    @app.post(
+        "/api/policies/reindex",
+        response_model=ReindexResponse,
+        dependencies=[Depends(_require_admin_access)],
+    )
     def reindex_all_policy_documents() -> ReindexResponse:
         policies_dir = app_settings.resolved_policies_dir()
         if not policies_dir.is_dir():
@@ -289,7 +334,11 @@ def create_app(
         results = _get_ingestion_service().ingest_directory(policies_dir)
         return ReindexResponse(documents=results)
 
-    @app.post("/api/policies/{document_id}/reindex", response_model=IngestionResult)
+    @app.post(
+        "/api/policies/{document_id}/reindex",
+        response_model=IngestionResult,
+        dependencies=[Depends(_require_admin_access)],
+    )
     def reindex_policy_document(document_id: str) -> IngestionResult:
         policies_dir = app_settings.resolved_policies_dir()
         pdf_path = _find_policy_pdf_by_document_id(policies_dir, document_id)

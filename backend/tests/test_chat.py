@@ -410,7 +410,7 @@ def test_list_policies_returns_indexed_policy_documents(tmp_path: Path) -> None:
 
     empty_response = client.get("/api/policies")
     assert empty_response.status_code == 200
-    assert empty_response.json() == {"documents": []}
+    assert empty_response.json() == {"documents": [], "read_only_mode": False}
 
     assert run_cli([], settings=settings, qdrant_client=qdrant, llm_provider=provider) == 0
 

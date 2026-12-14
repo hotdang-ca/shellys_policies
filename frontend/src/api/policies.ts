@@ -7,6 +7,21 @@ export interface PolicyDocumentSummary {
   ingested_at: string;
 }
 
+export interface PolicyCatalog {
+  documents: PolicyDocumentSummary[];
+  readOnlyMode: boolean;
+}
+
+export class PolicyApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "PolicyApiError";
+    this.status = status;
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -46,8 +61,33 @@ async function readErrorDetail(
   return `${fallback} (${response.status}).`;
 }
 
+function buildMutationHeaders(
+  adminPasscode?: string | null,
+): Record<string, string> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (adminPasscode) {
+    headers["X-Admin-Passcode"] = adminPasscode;
+  }
+  return headers;
+}
+
+export async function verifyAdminPasscode(passcode: string): Promise<void> {
+  const response = await fetch("/api/admin/verify", {
+    method: "POST",
+    headers: buildMutationHeaders(passcode),
+  });
+
+  if (!response.ok) {
+    throw new PolicyApiError(
+      await readErrorDetail(response, "Unable to verify admin passcode"),
+      response.status,
+    );
+  }
+}
+
 export async function uploadPolicyDocument(
   file: File,
+  adminPasscode?: string | null,
 ): Promise<PolicyDocumentSummary> {
   const formData = new FormData();
   formData.append("file", file);
@@ -55,12 +95,13 @@ export async function uploadPolicyDocument(
   const response = await fetch("/api/policies/upload", {
     method: "POST",
     body: formData,
-    headers: { Accept: "application/json" },
+    headers: buildMutationHeaders(adminPasscode),
   });
 
   if (!response.ok) {
-    throw new Error(
+    throw new PolicyApiError(
       await readErrorDetail(response, "Unable to upload Policy Document"),
+      response.status,
     );
   }
 
@@ -72,36 +113,42 @@ export async function uploadPolicyDocument(
   return payload;
 }
 
-export async function deletePolicyDocument(documentId: string): Promise<void> {
+export async function deletePolicyDocument(
+  documentId: string,
+  adminPasscode?: string | null,
+): Promise<void> {
   const response = await fetch(
     `/api/policies/${encodeURIComponent(documentId)}`,
     {
       method: "DELETE",
-      headers: { Accept: "application/json" },
+      headers: buildMutationHeaders(adminPasscode),
     },
   );
 
   if (!response.ok) {
-    throw new Error(
+    throw new PolicyApiError(
       await readErrorDetail(response, "Unable to delete Policy Document"),
+      response.status,
     );
   }
 }
 
 export async function reindexPolicyDocument(
   documentId: string,
+  adminPasscode?: string | null,
 ): Promise<PolicyDocumentSummary> {
   const response = await fetch(
     `/api/policies/${encodeURIComponent(documentId)}/reindex`,
     {
       method: "POST",
-      headers: { Accept: "application/json" },
+      headers: buildMutationHeaders(adminPasscode),
     },
   );
 
   if (!response.ok) {
-    throw new Error(
+    throw new PolicyApiError(
       await readErrorDetail(response, "Unable to re-index Policy Document"),
+      response.status,
     );
   }
 
@@ -113,17 +160,18 @@ export async function reindexPolicyDocument(
   return payload;
 }
 
-export async function reindexAllPolicyDocuments(): Promise<
-  PolicyDocumentSummary[]
-> {
+export async function reindexAllPolicyDocuments(
+  adminPasscode?: string | null,
+): Promise<PolicyDocumentSummary[]> {
   const response = await fetch("/api/policies/reindex", {
     method: "POST",
-    headers: { Accept: "application/json" },
+    headers: buildMutationHeaders(adminPasscode),
   });
 
   if (!response.ok) {
-    throw new Error(
+    throw new PolicyApiError(
       await readErrorDetail(response, "Unable to re-index Policy Documents"),
+      response.status,
     );
   }
 
@@ -141,7 +189,7 @@ export async function reindexAllPolicyDocuments(): Promise<
 
 export async function fetchPolicyDocuments(
   signal?: AbortSignal,
-): Promise<PolicyDocumentSummary[]> {
+): Promise<PolicyCatalog> {
   const response = await fetch("/api/policies", {
     headers: { Accept: "application/json" },
     signal,
@@ -160,5 +208,13 @@ export async function fetchPolicyDocuments(
     throw new Error("Unexpected Policy Documents response payload.");
   }
 
-  return payload.documents;
+  const readOnlyMode =
+    typeof payload.read_only_mode === "boolean"
+      ? payload.read_only_mode
+      : false;
+
+  return {
+    documents: payload.documents,
+    readOnlyMode,
+  };
 }

@@ -4,10 +4,10 @@
 
 **Blocked by:** 05: In-App Policy Manager (Browse, Upload, Delete & Re-Index)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] When `READ_ONLY_MODE=false` (default), all Policy Manager actions work without a passcode prompt.
-- [ ] When `READ_ONLY_MODE=true`, upload, delete, and re-index requests without a valid `X-Admin-Passcode` header are rejected with `403` (including when `ADMIN_PASSCODE` is unset).
-- [ ] In read-only mode, the Policy Manager UI shows a read-only indicator and hides/disables mutation actions until unlocked via the "Unlock Admin" modal.
-- [ ] Entering a valid passcode verifies against the backend, stores the passcode in `sessionStorage` for the current tab, unlocks upload/delete/re-index actions, and provides a "Lock" control to clear it; entering an invalid passcode shows a clear error.
-- [ ] Backend tests verify read-only enforcement (missing, invalid, unset, and valid passcodes) and frontend tests verify locked, unlock-error, unlocked, and re-locked UI states.
+- [x] When `READ_ONLY_MODE=false` (default), all Policy Manager actions work without a passcode prompt.
+- [x] When `READ_ONLY_MODE=true`, upload, delete, and re-index requests without a valid `X-Admin-Passcode` header are rejected with `403` (including when `ADMIN_PASSCODE` is unset).
+- [x] In read-only mode, the Policy Manager UI shows a read-only indicator and hides/disables mutation actions until unlocked via the "Unlock Admin" modal.
+- [x] Entering a valid passcode verifies against the backend, stores the passcode in `sessionStorage` for the current tab, unlocks upload/delete/re-index actions, and provides a "Lock" control to clear it; entering an invalid passcode shows a clear error.
+- [x] Backend tests verify read-only enforcement (missing, invalid, unset, and valid passcodes) and frontend tests verify locked, unlock-error, unlocked, and re-locked UI states.

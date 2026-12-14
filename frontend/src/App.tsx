@@ -84,6 +84,7 @@ export default function App() {
   const [policyDocuments, setPolicyDocuments] = useState<
     PolicyDocumentSummary[]
   >([]);
+  const [readOnlyMode, setReadOnlyMode] = useState(false);
   const [policyDocumentsError, setPolicyDocumentsError] = useState<
     string | null
   >(null);
@@ -106,10 +107,13 @@ export default function App() {
   const loadPolicyDocuments = useCallback(async (signal?: AbortSignal) => {
     setPolicyDocumentsError(null);
     try {
-      const documents = await fetchPolicyDocuments(signal);
-      setPolicyDocuments(documents);
+      const catalog = await fetchPolicyDocuments(signal);
+      setPolicyDocuments(catalog.documents);
+      setReadOnlyMode(catalog.readOnlyMode);
       setSelectedDocumentIds((prev) => {
-        const validIds = new Set(documents.map((doc) => doc.document_id));
+        const validIds = new Set(
+          catalog.documents.map((doc) => doc.document_id),
+        );
         const filtered = prev.filter((id) => validIds.has(id));
         return filtered.length === prev.length ? prev : filtered;
       });
@@ -416,6 +420,7 @@ export default function App() {
         {activeView === "manager" ? (
           <PolicyManager
             documents={policyDocuments}
+            readOnlyMode={readOnlyMode}
             errorMessage={policyDocumentsError}
             onDocumentsChanged={() => loadPolicyDocuments()}
           />
