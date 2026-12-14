@@ -8,7 +8,7 @@ from qdrant_client import QdrantClient
 
 from app.chat import ChatService
 from app.config import Settings
-from app.models import ChatRequest
+from app.models import ChatRequest, PolicyDocumentListResponse
 from app.providers import GeminiProvider, LLMProvider, SparseBM25Encoder, SparseEncoder
 from app.qdrant_store import PolicyVectorStore, QdrantVectorClient
 
@@ -66,14 +66,14 @@ def create_app(
         embedding_model=app_settings.gemini_embedding_model,
     )
     sparse_holder: list[SparseEncoder] = [sparse_encoder] if sparse_encoder is not None else []
+    store = PolicyVectorStore(
+        cast(QdrantVectorClient, client),
+        app_settings.qdrant_collection,
+    )
 
     def _get_chat_service() -> ChatService:
         if not sparse_holder:
             sparse_holder.append(SparseBM25Encoder())
-        store = PolicyVectorStore(
-            cast(QdrantVectorClient, client),
-            app_settings.qdrant_collection,
-        )
         return ChatService(
             settings=app_settings,
             store=store,
@@ -135,6 +135,17 @@ def create_app(
                 "X-Accel-Buffering": "no",
             },
         )
+
+    @app.get("/api/policies", response_model=PolicyDocumentListResponse)
+    def list_policies() -> PolicyDocumentListResponse:
+        try:
+            documents = store.list_indexed_documents()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Unable to list indexed Policy Documents: {exc}",
+            ) from exc
+        return PolicyDocumentListResponse(documents=documents)
 
     @app.get("/api/policies/documents/{filename:path}")
     def get_policy_document(filename: str) -> FileResponse:

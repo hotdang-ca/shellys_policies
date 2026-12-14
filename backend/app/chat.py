@@ -120,6 +120,7 @@ class ChatService:
                 dense_vector=dense_vector,
                 sparse_vector=sparse_vector,
                 limit=self._settings.retrieval_top_k,
+                document_ids=request.document_ids,
             )
         except Exception as exc:
             error_event = ChatErrorEvent(message=f"Unable to retrieve Policy Passages: {exc}")

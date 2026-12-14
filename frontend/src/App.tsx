@@ -8,8 +8,13 @@ import {
 
 import { type ChatMessagePayload, streamChatQuestion } from "./api/chat";
 import { fetchSystemHealth, type SystemHealthState } from "./api/health";
+import {
+  fetchPolicyDocuments,
+  type PolicyDocumentSummary,
+} from "./api/policies";
 import { CitationCard, getCitationCardId } from "./components/CitationCard";
 import { CitationText } from "./components/CitationText";
+import { PolicyFilterBar } from "./components/PolicyFilterBar";
 import {
   type ChatTurn,
   clearChatHistory,
@@ -74,6 +79,13 @@ function StatusBadge({
 
 export default function App() {
   const [health, setHealth] = useState<SystemHealthState>({ kind: "loading" });
+  const [policyDocuments, setPolicyDocuments] = useState<
+    PolicyDocumentSummary[]
+  >([]);
+  const [policyDocumentsError, setPolicyDocumentsError] = useState<
+    string | null
+  >(null);
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>([]);
   const [questionInput, setQuestionInput] = useState("");
   const [turns, setTurns] = useState<ChatTurn[]>(() => loadChatHistory());
   const [expandedCitations, setExpandedCitations] = useState<Set<string>>(
@@ -89,18 +101,46 @@ export default function App() {
     saveChatHistory(turns);
   }, [turns]);
 
-  const checkHealth = useCallback(async (signal?: AbortSignal) => {
-    setHealth({ kind: "loading" });
+  const loadPolicyDocuments = useCallback(async (signal?: AbortSignal) => {
+    setPolicyDocumentsError(null);
     try {
-      const nextState = await fetchSystemHealth(signal);
-      setHealth(nextState);
+      const documents = await fetchPolicyDocuments(signal);
+      setPolicyDocuments(documents);
+      setSelectedDocumentIds((prev) => {
+        const validIds = new Set(documents.map((doc) => doc.document_id));
+        const filtered = prev.filter((id) => validIds.has(id));
+        return filtered.length === prev.length ? prev : filtered;
+      });
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         return;
       }
-      setHealth({ kind: "offline", error: "Unable to reach the backend API." });
+      setPolicyDocuments([]);
+      setPolicyDocumentsError("Unable to load Policy Documents for filtering.");
     }
   }, []);
+
+  const checkHealth = useCallback(
+    async (signal?: AbortSignal) => {
+      setHealth({ kind: "loading" });
+      try {
+        const nextState = await fetchSystemHealth(signal);
+        setHealth(nextState);
+        if (nextState.kind === "ok") {
+          void loadPolicyDocuments(signal);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        setHealth({
+          kind: "offline",
+          error: "Unable to reach the backend API.",
+        });
+      }
+    },
+    [loadPolicyDocuments],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -110,6 +150,18 @@ export default function App() {
       chatAbortRef.current?.abort();
     };
   }, [checkHealth]);
+
+  const handleToggleDocumentFilter = useCallback((documentId: string) => {
+    setSelectedDocumentIds((prev) =>
+      prev.includes(documentId)
+        ? prev.filter((id) => id !== documentId)
+        : [...prev, documentId],
+    );
+  }, []);
+
+  const handleClearDocumentFilters = useCallback(() => {
+    setSelectedDocumentIds([]);
+  }, []);
 
   const handleSelectCitation = useCallback((turnId: string, index: number) => {
     const key = citationKey(turnId, index);
@@ -219,6 +271,7 @@ export default function App() {
           },
         },
         controller.signal,
+        selectedDocumentIds,
       );
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -497,6 +550,14 @@ export default function App() {
           onSubmit={(event) => void handleSubmit(event)}
           className="mt-auto rounded-2xl border border-linen bg-parchment/70 p-4 shadow-xs"
         >
+          <PolicyFilterBar
+            documents={policyDocuments}
+            selectedDocumentIds={selectedDocumentIds}
+            errorMessage={policyDocumentsError}
+            disabled={isBusy}
+            onToggleDocument={handleToggleDocumentFilter}
+            onClearFilters={handleClearDocumentFilters}
+          />
           <label
             htmlFor="policy-question-input"
             className="block text-xs font-semibold uppercase tracking-[0.14em] text-cedar-700"

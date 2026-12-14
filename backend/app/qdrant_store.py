@@ -3,7 +3,7 @@ from typing import Any, Protocol
 
 from qdrant_client import models
 
-from app.models import Citation, PolicyPassage
+from app.models import Citation, PolicyDocumentSummary, PolicyPassage
 
 _POINT_NAMESPACE = uuid.UUID("a346e0b8-9d2a-4c9b-83b5-63a845875f7b")
 DENSE_VECTOR_NAME = "dense"
@@ -51,9 +51,20 @@ class QdrantVectorClient(Protocol):
         *,
         query: Any = None,
         prefetch: Any = None,
+        query_filter: Any = None,
         limit: int = 10,
         with_payload: bool = True,
     ) -> Any: ...
+
+    def scroll(
+        self,
+        collection_name: str,
+        *,
+        limit: int = 10,
+        offset: Any = None,
+        with_payload: bool = True,
+        with_vectors: bool = False,
+    ) -> tuple[list[Any], Any]: ...
 
 
 class PolicyVectorStore:
@@ -148,15 +159,29 @@ class PolicyVectorStore:
         dense_vector: list[float],
         sparse_vector: models.SparseVector,
         limit: int = 6,
+        document_ids: list[str] | None = None,
     ) -> list[Citation]:
         if not self._client.collection_exists(self._collection_name):
             return []
+
+        normalized_ids = [doc_id.strip() for doc_id in (document_ids or []) if doc_id.strip()]
+        query_filter: models.Filter | None = None
+        if normalized_ids:
+            query_filter = models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="document_id",
+                        match=models.MatchAny(any=normalized_ids),
+                    )
+                ]
+            )
 
         prefetch_limit = max(limit * 3, 12)
         prefetches: list[models.Prefetch] = [
             models.Prefetch(
                 query=dense_vector,
                 using=DENSE_VECTOR_NAME,
+                filter=query_filter,
                 limit=prefetch_limit,
             )
         ]
@@ -165,6 +190,7 @@ class PolicyVectorStore:
                 models.Prefetch(
                     query=sparse_vector,
                     using=SPARSE_VECTOR_NAME,
+                    filter=query_filter,
                     limit=prefetch_limit,
                 )
             )
@@ -173,6 +199,7 @@ class PolicyVectorStore:
             collection_name=self._collection_name,
             prefetch=prefetches,
             query=models.FusionQuery(fusion=models.Fusion.RRF),
+            query_filter=query_filter,
             limit=limit,
             with_payload=True,
         )
@@ -193,3 +220,47 @@ class PolicyVectorStore:
                 )
             )
         return citations
+
+    def list_indexed_documents(self) -> list[PolicyDocumentSummary]:
+        if not self._client.collection_exists(self._collection_name):
+            return []
+
+        grouped: dict[str, PolicyDocumentSummary] = {}
+        next_offset: Any = None
+        while True:
+            records, next_offset = self._client.scroll(
+                collection_name=self._collection_name,
+                limit=256,
+                offset=next_offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for record in records:
+                payload: dict[str, Any] = dict(record.payload or {})
+                document_id = str(payload.get("document_id", "")).strip()
+                if not document_id:
+                    continue
+                page_count = max(1, int(payload.get("page_count", 1)))
+                ingested_at = str(payload.get("ingested_at", ""))
+                existing = grouped.get(document_id)
+                if existing is None:
+                    grouped[document_id] = PolicyDocumentSummary(
+                        document_id=document_id,
+                        document_title=str(payload.get("document_title", document_id)),
+                        filename=str(payload.get("filename", "")),
+                        page_count=page_count,
+                        passage_count=1,
+                        ingested_at=ingested_at,
+                    )
+                else:
+                    existing.passage_count += 1
+                    existing.page_count = max(existing.page_count, page_count)
+                    if ingested_at > existing.ingested_at:
+                        existing.ingested_at = ingested_at
+
+            if next_offset is None or not records:
+                break
+
+        summaries = list(grouped.values())
+        summaries.sort(key=lambda item: (item.filename.lower(), item.document_title.lower()))
+        return summaries

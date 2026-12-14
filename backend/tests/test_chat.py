@@ -382,3 +382,143 @@ def test_policy_document_endpoint_serves_document_and_blocks_path_traversal(
 
     missing_response = client.get("/api/policies/documents/does_not_exist.pdf")
     assert missing_response.status_code == 404
+
+
+def test_list_policies_returns_indexed_policy_documents(tmp_path: Path) -> None:
+    write_sample_policy_document(
+        tmp_path / "01_employee_handbook.pdf",
+        """
+        <h1>Employee Handbook</h1>
+        <h2>1. Attendance</h2>
+        <p>Staff must submit written vacation requests 14 calendar days in advance.</p>
+        """,
+    )
+    write_sample_policy_document(
+        tmp_path / "02_scheduling_policy.pdf",
+        """
+        <h1>Scheduling &amp; Time-Off Policy</h1>
+        <h2>1. Vacation Notice</h2>
+        <p>Staff must submit written vacation requests 21 calendar days in advance.</p>
+        """,
+    )
+    qdrant = QdrantClient(":memory:")
+    settings = Settings(policies_dir=tmp_path)
+    provider = FakeLLMProvider()
+
+    app = create_app(settings=settings, qdrant_client=qdrant, llm_provider=provider)
+    client = TestClient(app)
+
+    empty_response = client.get("/api/policies")
+    assert empty_response.status_code == 200
+    assert empty_response.json() == {"documents": []}
+
+    assert run_cli([], settings=settings, qdrant_client=qdrant, llm_provider=provider) == 0
+
+    populated_response = client.get("/api/policies")
+    assert populated_response.status_code == 200
+    payload = populated_response.json()
+    docs = payload["documents"]
+    assert [doc["document_id"] for doc in docs] == [
+        "01_employee_handbook",
+        "02_scheduling_policy",
+    ]
+    assert docs[0]["document_title"] == "Employee Handbook"
+    assert docs[0]["filename"] == "01_employee_handbook.pdf"
+    assert docs[0]["page_count"] >= 1
+    assert docs[0]["passage_count"] >= 1
+    assert docs[0]["ingested_at"]
+    assert docs[1]["document_title"] == "Scheduling & Time-Off Policy"
+    assert docs[1]["filename"] == "02_scheduling_policy.pdf"
+
+
+def test_chat_filters_retrieved_policy_passages_by_selected_document_ids(
+    tmp_path: Path,
+) -> None:
+    write_sample_policy_document(
+        tmp_path / "01_employee_handbook.pdf",
+        """
+        <h1>Employee Handbook</h1>
+        <h2>1. Planned Time-Off Requests</h2>
+        <p>For planned vacation time off, staff must submit written notice at least
+        14 calendar days in advance.</p>
+        """,
+    )
+    write_sample_policy_document(
+        tmp_path / "02_scheduling_policy.pdf",
+        """
+        <h1>Scheduling &amp; Time-Off Policy</h1>
+        <h2>1. Vacation Request Notice</h2>
+        <p>For planned vacation time off, staff must submit written notice at least
+        21 calendar days in advance.</p>
+        """,
+    )
+    write_sample_policy_document(
+        tmp_path / "03_food_safety.pdf",
+        """
+        <h1>Kitchen &amp; Food Safety Policy</h1>
+        <h2>1. Cold Storage Temperatures</h2>
+        <p>Walk-in refrigeration units must remain at or below 4 degrees Celsius.</p>
+        """,
+    )
+    qdrant = QdrantClient(":memory:")
+    settings = Settings(policies_dir=tmp_path)
+    provider = FakeLLMProvider(
+        answer_factory=lambda _sys, _usr: [
+            "Planned vacation requires 21 calendar days written notice [1]."
+        ]
+    )
+    assert run_cli([], settings=settings, qdrant_client=qdrant, llm_provider=provider) == 0
+
+    app = create_app(settings=settings, qdrant_client=qdrant, llm_provider=provider)
+    client = TestClient(app)
+
+    single_doc_response = client.post(
+        "/api/chat",
+        json={
+            "messages": [
+                {"role": "user", "content": "How many days advance notice for planned vacation?"}
+            ],
+            "document_ids": ["02_scheduling_policy"],
+        },
+    )
+    assert single_doc_response.status_code == 200
+    single_events = _parse_sse(single_doc_response.text)
+    single_citations = single_events[0][1]["citations"]
+    assert len(single_citations) >= 1
+    assert {c["document_id"] for c in single_citations} == {"02_scheduling_policy"}
+    assert "21 calendar days" in single_citations[0]["text"]
+
+    multi_doc_response = client.post(
+        "/api/chat",
+        json={
+            "messages": [
+                {
+                    "role": "user",
+                    "content": (
+                        "What are the planned vacation notice and cold storage temperature rules?"
+                    ),
+                }
+            ],
+            "document_ids": ["01_employee_handbook", "03_food_safety"],
+        },
+    )
+    assert multi_doc_response.status_code == 200
+    multi_events = _parse_sse(multi_doc_response.text)
+    multi_citations = multi_events[0][1]["citations"]
+    assert len(multi_citations) >= 2
+    cited_ids = {c["document_id"] for c in multi_citations}
+    assert cited_ids == {"01_employee_handbook", "03_food_safety"}
+    assert "02_scheduling_policy" not in cited_ids
+
+    unmatched_response = client.post(
+        "/api/chat",
+        json={
+            "messages": [{"role": "user", "content": "How many days notice for vacation?"}],
+            "document_ids": ["nonexistent_policy"],
+        },
+    )
+    assert unmatched_response.status_code == 200
+    unmatched_events = _parse_sse(unmatched_response.text)
+    assert unmatched_events[0][1]["citations"] == []
+    tokens = "".join(payload["text"] for name, payload in unmatched_events if name == "token")
+    assert "do not cover" in tokens.lower()

@@ -9,16 +9,23 @@ describe("App walking skeleton", () => {
   });
 
   it("renders the Shelly's Indigenous Bistro editorial shell and confirms live backend and Qdrant connectivity", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          status: "ok",
-          api: "ok",
-          qdrant: { status: "connected", collections_count: 1 },
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "ok",
+            api: "ok",
+            qdrant: { status: "connected", collections_count: 1 },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ documents: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
+      );
 
     render(<App />);
 

@@ -94,14 +94,23 @@ export async function streamChatQuestion(
   messages: ChatMessagePayload[],
   callbacks: ChatStreamCallbacks,
   signal?: AbortSignal,
+  documentIds?: string[],
 ): Promise<void> {
+  const payload: {
+    messages: ChatMessagePayload[];
+    document_ids?: string[];
+  } = { messages };
+  if (documentIds && documentIds.length > 0) {
+    payload.document_ids = documentIds;
+  }
+
   const response = await fetch("/api/chat", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
     },
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify(payload),
     signal,
   });
 

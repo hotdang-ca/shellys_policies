@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] The backend exposes the list of currently indexed **Policy Documents** so the chat UI can populate the filter selector dynamically.
-- [ ] The chat composer defaults to "All Policies" and allows selecting or clearing one or more specific **Policy Documents**, clearly displaying active filter pills/state.
-- [ ] Submitting a chat request with selected **Policy Documents** applies a Qdrant metadata payload filter so retrieved **Policy Passages** and **Citations** come exclusively from those documents.
-- [ ] Backend tests (with in-memory Qdrant) confirm payload filtering excludes passages from unselected **Policy Documents**, and frontend tests verify selecting/clearing filters sends the expected document IDs.
+- [x] The backend exposes the list of currently indexed **Policy Documents** so the chat UI can populate the filter selector dynamically.
+- [x] The chat composer defaults to "All Policies" and allows selecting or clearing one or more specific **Policy Documents**, clearly displaying active filter pills/state.
+- [x] Submitting a chat request with selected **Policy Documents** applies a Qdrant metadata payload filter so retrieved **Policy Passages** and **Citations** come exclusively from those documents.
+- [x] Backend tests (with in-memory Qdrant) confirm payload filtering excludes passages from unselected **Policy Documents**, and frontend tests verify selecting/clearing filters sends the expected document IDs.

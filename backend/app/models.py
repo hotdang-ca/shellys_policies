@@ -26,6 +26,19 @@ class IngestionResult(BaseModel):
     ingested_at: str
 
 
+class PolicyDocumentSummary(BaseModel):
+    document_id: str
+    document_title: str
+    filename: str
+    page_count: int = Field(ge=1)
+    passage_count: int = Field(ge=0)
+    ingested_at: str
+
+
+class PolicyDocumentListResponse(BaseModel):
+    documents: list[PolicyDocumentSummary]
+
+
 class Citation(BaseModel):
     index: int = Field(ge=1)
     document_id: str
@@ -44,6 +57,7 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
+    document_ids: list[str] | None = None
 
 
 class ChatMetaEvent(BaseModel):
