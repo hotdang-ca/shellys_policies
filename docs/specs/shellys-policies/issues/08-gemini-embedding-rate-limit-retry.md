@@ -4,8 +4,8 @@
 
 **Blocked by:** 07: CLI RAG Evaluation Harness & Complete README
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] When `embed_content` raises a `429 RESOURCE_EXHAUSTED` error, `GeminiProvider.embed_texts` waits for the server-provided `retryDelay` (or bounded exponential backoff) and retries the batch instead of aborting ingestion.
-- [ ] Retry attempts are capped (failing cleanly with a clear error message if quota remains exhausted after max retries) and do not swallow non-rate-limit 4xx errors.
-- [ ] Offline unit tests verify retry-on-429 behavior, retryDelay parsing, and immediate failure on non-retryable 4xx errors.
+- [x] When `embed_content` raises a `429 RESOURCE_EXHAUSTED` error, `GeminiProvider.embed_texts` waits for the server-provided `retryDelay` (or bounded exponential backoff) and retries the batch instead of aborting ingestion.
+- [x] Retry attempts are capped (failing cleanly with a clear error message if quota remains exhausted after max retries) and do not swallow non-rate-limit 4xx errors.
+- [x] Offline unit tests verify retry-on-429 behavior, retryDelay parsing, and immediate failure on non-retryable 4xx errors.
