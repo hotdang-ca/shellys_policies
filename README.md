@@ -176,6 +176,24 @@ When `READ_ONLY_MODE=true`:
 
 Locally, `READ_ONLY_MODE` defaults to `false` so Policy Manager mutations work with zero authentication friction.
 
+## Production Deployment (Docker + `nginx-proxy`)
+
+A production Compose stack (`docker-compose.prod.yml`) packages Qdrant, the FastAPI backend (`backend/Dockerfile`), and the static React frontend + `/api/` reverse proxy (`frontend/Dockerfile`, `frontend/nginx.conf`). Only the `web` container joins the external `nginx-proxy` network; Qdrant and FastAPI stay isolated on an internal Docker network.
+
+```bash
+# 1. Configure .env on the server (set GEMINI_API_KEY, READ_ONLY_MODE=true, ADMIN_PASSCODE)
+cp .env.example .env
+
+# 2. Build and start the stack
+docker compose -f docker-compose.prod.yml up -d --build
+
+# 3. Ingest the synthetic Policy Documents into Qdrant
+docker compose -f docker-compose.prod.yml exec backend uv run --no-sync python -m app.ingest
+
+# 4. (Optional) Run the RAG evaluation harness inside the container
+docker compose -f docker-compose.prod.yml exec backend uv run --no-sync python -m app.eval_rag --dataset /eval/golden_dataset.json
+```
+
 ## Testing & Verification
 
 Run the full verification suite (backend `ruff`, `mypy --strict`, `pytest`, plus frontend `biome`, `tsc`, `vitest`, and production build):
@@ -267,6 +285,7 @@ This project follows a documentation-first, vertical-slice workflow so design de
 ├── GLOSSARY.md               # Canonical domain vocabulary
 ├── Makefile                  # check, smoke, and git hook targets
 ├── docker-compose.yml        # Local Qdrant service
+├── docker-compose.prod.yml   # Production stack (Qdrant + FastAPI + nginx) for nginx-proxy
 ├── .env.example              # Environment variable reference
 ├── backend/
 │   ├── app/                  # FastAPI service, hybrid Qdrant store, ingestion, chat & eval CLI
