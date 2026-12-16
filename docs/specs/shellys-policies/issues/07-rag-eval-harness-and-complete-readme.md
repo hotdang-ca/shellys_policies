@@ -4,9 +4,9 @@
 
 **Blocked by:** 03: Multi-Turn Conversation, Follow-Up Retrieval & Browser History, 04: Policy Document Filtering in Chat, 06: Read-Only Demo Mode & Admin Passcode Unlock
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The golden Q&A dataset covers 10–15 questions against the synthetic **Policy Documents**, including exact-term queries and at least 2–3 unanswerable questions expecting refusal.
-- [ ] Running the CLI evaluation command executes every case and prints a clear summary table reporting retrieval hit-rate, expected-document citation accuracy, and refusal accuracy (exiting non-zero if a configured threshold fails).
-- [ ] Automated tests verify the evaluation runner's metric calculation and threshold exit behavior using the fake provider seam.
-- [ ] The repository README is updated with verified end-to-end setup, environment configuration, CLI ingest/eval commands, and `READ_ONLY_MODE` / `ADMIN_PASSCODE` demo instructions (retaining its clean, no-emoji style).
+- [x] The golden Q&A dataset covers 10–15 questions against the synthetic **Policy Documents**, including exact-term queries and at least 2–3 unanswerable questions expecting refusal.
+- [x] Running the CLI evaluation command executes every case and prints a clear summary table reporting retrieval hit-rate, expected-document citation accuracy, and refusal accuracy (exiting non-zero if a configured threshold fails).
+- [x] Automated tests verify the evaluation runner's metric calculation and threshold exit behavior using the fake provider seam.
+- [x] The repository README is updated with verified end-to-end setup, environment configuration, CLI ingest/eval commands, and `READ_ONLY_MODE` / `ADMIN_PASSCODE` demo instructions (retaining its clean, no-emoji style).

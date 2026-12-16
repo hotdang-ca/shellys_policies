@@ -1,0 +1,103 @@
+[
+  {
+    "id": "q01_probation_period",
+    "category": "lookup",
+    "question": "How long is the probationary period for new hires and what check-ins happen during it?",
+    "expected_document_ids": ["01_employee_handbook"],
+    "expect_refusal": false
+  },
+  {
+    "id": "q02_staff_meals_discount",
+    "category": "lookup",
+    "question": "When do staff qualify for a complimentary shift meal and what is the off-duty dining discount?",
+    "expected_document_ids": ["01_employee_handbook"],
+    "expect_refusal": false
+  },
+  {
+    "id": "q03_dress_code_jewelry",
+    "category": "lookup",
+    "question": "What are the dress code requirements for front-of-house staff and jewelry restrictions for kitchen staff?",
+    "expected_document_ids": ["01_employee_handbook"],
+    "expect_refusal": false
+  },
+  {
+    "id": "q04_schedule_publication",
+    "category": "lookup",
+    "question": "When is the weekly work schedule published and how much notice is required for shift swaps?",
+    "expected_document_ids": ["02_scheduling_and_leave_policy"],
+    "expect_refusal": false
+  },
+  {
+    "id": "q05_part_time_leave",
+    "category": "lookup",
+    "question": "How do paid vacation and sick leave differ for part-time staff compared to full-time staff?",
+    "expected_document_ids": ["02_scheduling_and_leave_policy"],
+    "expect_refusal": false
+  },
+  {
+    "id": "q06_planned_time_off_conflict",
+    "category": "conflict",
+    "question": "How many calendar days in advance must staff submit a planned vacation or personal time-off request?",
+    "expected_document_ids": [
+      "01_employee_handbook",
+      "02_scheduling_and_leave_policy"
+    ],
+    "expect_refusal": false
+  },
+  {
+    "id": "q07_fifo_date_dot",
+    "category": "exact_term",
+    "question": "What does the FIFO stock rotation policy require and which four fields must appear on every waterproof date-dot label?",
+    "expected_document_ids": ["03_food_safety_and_kitchen_standards"],
+    "expect_refusal": false
+  },
+  {
+    "id": "q08_sanitizer_200_ppm",
+    "category": "exact_term",
+    "question": "What quaternary ammonium concentration in ppm is required for red sanitizer buckets and how often must the solution be replaced?",
+    "expected_document_ids": ["03_food_safety_and_kitchen_standards"],
+    "expect_refusal": false
+  },
+  {
+    "id": "q09_allergen_purple_tools",
+    "category": "lookup",
+    "question": "What protocol and dedicated equipment must kitchen staff use when preparing an allergen-free order?",
+    "expected_document_ids": ["03_food_safety_and_kitchen_standards"],
+    "expect_refusal": false
+  },
+  {
+    "id": "q10_form_sib_ir_01",
+    "category": "exact_term",
+    "question": "What is the deadline for completing Form SIB-IR-01 after a workplace incident or injury?",
+    "expected_document_ids": ["04_opening_closing_and_safety_procedures"],
+    "expect_refusal": false
+  },
+  {
+    "id": "q11_ansul_evacuation_point",
+    "category": "exact_term",
+    "question": "When should kitchen staff pull the Ansul hood suppression manual release, and where is the emergency evacuation assembly point?",
+    "expected_document_ids": ["04_opening_closing_and_safety_procedures"],
+    "expect_refusal": false
+  },
+  {
+    "id": "q12_unanswerable_tuition",
+    "category": "unanswerable",
+    "question": "What is Shelly's Indigenous Bistro's tuition reimbursement policy for culinary school?",
+    "expected_document_ids": [],
+    "expect_refusal": true
+  },
+  {
+    "id": "q13_unanswerable_retirement_match",
+    "category": "unanswerable",
+    "question": "Does Shelly's Indigenous Bistro offer an RRSP or 401(k) employer matching retirement plan?",
+    "expected_document_ids": [],
+    "expect_refusal": true
+  },
+  {
+    "id": "q14_unanswerable_remote_work",
+    "category": "unanswerable",
+    "question": "What is the company policy for remote work and home-office equipment stipends?",
+    "expected_document_ids": [],
+    "expect_refusal": true
+  }
+]
