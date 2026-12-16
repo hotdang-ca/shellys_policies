@@ -15,6 +15,14 @@ Workplace policies are often spread across multiple handbooks and operational PD
 - **Unified Policy Document management:** Both a CLI ingestion command and an in-app Policy Manager drawer share the same idempotent ingestion pipeline (list, upload, delete, and re-index).
 - **Safe public demo mode:** An optional `READ_ONLY_MODE` flag locks Policy Document mutations in public deployments unless unlocked in-browser with an `ADMIN_PASSCODE`.
 
+## Engineering Highlights
+
+- **Hybrid Retrieval + Metadata Filtering:** Combines Google Gemini dense embeddings with local `fastembed` BM25 sparse vectors fused via Qdrant Reciprocal Rank Fusion (RRF), with Qdrant payload filtering by Policy Document.
+- **Resilient API Integration:** Batches document embeddings (100 Policy Passages per call) and handles `429 RESOURCE_EXHAUSTED` rate limits by respecting Gemini's server-provided `retryDelay` with bounded exponential backoff fallback, while failing fast on non-retryable `4xx` errors.
+- **Offline, Seam-Isolated Test Suite:** 69 automated tests (46 backend `pytest`, 23 frontend `vitest`) exercise the real FastAPI ASGI app, PyMuPDF parsing, `fastembed` BM25 encoding, and `QdrantClient(":memory:")` while substituting only the Gemini `Protocol` seam—verified with `ruff`, `mypy --strict`, `biome`, and `tsc`.
+- **Reproducible RAG Evaluation:** Ships a 14-question golden dataset (`eval/golden_dataset.json`) and threshold-enforced CLI harness (`python -m app.eval_rag`) measuring retrieval hit-rate, expected Policy Document Citation accuracy, and unanswerable refusal accuracy.
+- **Defense-in-Depth Public Demo Mode:** Read-only enforcement lives on the FastAPI mutation endpoints (constant-time passcode verification, fail-closed when unconfigured) rather than relying on client-side UI hiding alone.
+
 ## Quick Start (Under 5 Minutes)
 
 ### Prerequisites
@@ -137,6 +145,20 @@ uv run python -m app.eval_rag \
   --min-refusal-accuracy 0.90
 ```
 
+Example summary output format:
+
+```text
+Summary Metrics
+------------------------------------------------------------------------
+Metric                     Score                Threshold    Status
+------------------------------------------------------------------------
+Retrieval Hit-Rate         100.0% (11/11)       >=  80.0%    PASS
+Citation Accuracy          100.0% (11/11)       >=  80.0%    PASS
+Refusal Accuracy           100.0% (3/3)         >=  80.0%    PASS
+------------------------------------------------------------------------
+Overall: PASS
+```
+
 ## Read-Only Demo Mode & Admin Passcode
 
 For public deployments, enable read-only mode in `.env`:
@@ -207,7 +229,7 @@ Automated backend tests exercise the real FastAPI ASGI app, PyMuPDF parsing, `fa
 
 - **Vector Database — Qdrant:** Chosen deliberately for scalability, native hybrid search (dense Gemini embeddings + local BM25 sparse vectors via `fastembed`, fused with Reciprocal Rank Fusion), and metadata payload filtering by Policy Document. See [ADR-0001](docs/adr/0001-qdrant-for-policy-retrieval.md) for the trade-offs behind this choice.
 - **Backend — Python 3.12 (`uv`) + FastAPI:** Provides strong PDF parsing (`pymupdf`), local sparse vector encoding (`fastembed`), Server-Sent Events (SSE) streaming, and a single shared ingestion service used by both the REST API and CLI.
-- **LLM & Embeddings — Google Gemini API:** Used for dense document/query embeddings, multi-turn query contextualization, and grounded answer generation, wrapped behind a thin `Protocol` interface.
+- **LLM & Embeddings — Google Gemini API:** Used for dense document/query embeddings, multi-turn query contextualization, and grounded answer generation, wrapped behind a thin `Protocol` interface with 100-passage batching and automatic `429 RESOURCE_EXHAUSTED` retry/`retryDelay` backoff.
 - **Frontend — Vite + React + TypeScript + Tailwind CSS:** Custom chat interface with ephemeral browser-side conversation history (`localStorage`), Policy Document filtering, interactive Citations, and a Policy Manager drawer.
 
 ### Data Privacy
@@ -233,6 +255,7 @@ This project follows a documentation-first, vertical-slice workflow so design de
    - [05 — In-App Policy Manager (Browse, Upload, Delete & Re-Index)](docs/specs/shellys-policies/issues/05-in-app-policy-manager.md)
    - [06 — Read-Only Demo Mode & Admin Passcode Unlock](docs/specs/shellys-policies/issues/06-read-only-demo-mode-and-admin-unlock.md)
    - [07 — CLI RAG Evaluation Harness & Complete README](docs/specs/shellys-policies/issues/07-rag-eval-harness-and-complete-readme.md)
+   - [08 — Graceful Gemini Embedding Rate-Limit Retry & Backoff](docs/specs/shellys-policies/issues/08-gemini-embedding-rate-limit-retry.md)
 4. **Verification & Evaluation:** Automated tests run via `make check`, complemented by the CLI RAG evaluation harness (`eval/golden_dataset.json` + `python -m app.eval_rag`).
 
 ## Repository Layout
