@@ -1044,4 +1044,157 @@ describe("Grounded policy chat", () => {
       within(citationsTray).queryByText(/dress code/i),
     ).not.toBeInTheDocument();
   });
+
+  it("shows a friendly model-busy notice and Relevant Policy Passages tray for manual review when the model is overloaded", async () => {
+    const chatCalls: Array<{
+      messages: Array<{ role: string; content: string }>;
+    }> = [];
+
+    mockAppFetch(
+      [
+        createSseResponse([
+          `event: meta\ndata: ${JSON.stringify({
+            query: "How many days notice for planned vacation?",
+            citations: [
+              {
+                index: 1,
+                document_id: "01_employee_handbook",
+                document_title: "Employee Handbook",
+                filename: "01_employee_handbook.pdf",
+                section_heading: "3. Attendance",
+                page_number: 2,
+                text: "Submit written requests 14 calendar days in advance.",
+                score: 0.9,
+              },
+              {
+                index: 2,
+                document_id: "02_scheduling_policy",
+                document_title: "Scheduling & Time-Off Policy",
+                filename: "02_scheduling_policy.pdf",
+                section_heading: "2. Vacation Notice",
+                page_number: 1,
+                text: "Submit written requests 21 calendar days in advance.",
+                score: 0.87,
+              },
+            ],
+          })}\n\n`,
+          `event: error\ndata: ${JSON.stringify({
+            code: "model_busy",
+            message:
+              "The policy assistant model service is currently busy. Please try again in a moment — in the meantime, you can manually review the relevant Policy Passages and Policy Documents below.",
+          })}\n\n`,
+        ]),
+        createSseResponse([
+          `event: meta\ndata: ${JSON.stringify({
+            query: "What is the dress code?",
+            citations: [],
+          })}\n\n`,
+          `event: token\ndata: ${JSON.stringify({
+            text: "The indexed Policy Documents do not cover this topic.",
+          })}\n\n`,
+          "event: done\ndata: {}\n\n",
+        ]),
+      ],
+      {
+        onChatRequest: (body) => {
+          chatCalls.push(body);
+        },
+      },
+    );
+
+    render(<App />);
+    await screen.findByText(/api connected/i);
+
+    const input = screen.getByLabelText(/ask a workplace policy question/i);
+    fireEvent.change(input, {
+      target: { value: "How many days notice for planned vacation?" },
+    });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/model service is currently busy/i);
+    expect(
+      screen.queryByRole("status", { name: /waiting for policy answer/i }),
+    ).not.toBeInTheDocument();
+
+    const answerCard = screen.getByRole("article");
+    const fallbackTray = screen.getByRole("region", {
+      name: /relevant policy passages \(2\)/i,
+    });
+    expect(answerCard.contains(fallbackTray)).toBe(false);
+
+    const firstCard = within(fallbackTray).getByTestId("citation-card-1");
+    expect(
+      within(firstCard).getByText(/employee handbook/i),
+    ).toBeInTheDocument();
+    fireEvent.click(firstCard.querySelector("summary") as HTMLElement);
+    expect(
+      within(firstCard).getByText(
+        /submit written requests 14 calendar days in advance/i,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(firstCard).getByRole("link", { name: /open policy document/i }),
+    ).toHaveAttribute(
+      "href",
+      "/api/policies/documents/01_employee_handbook.pdf",
+    );
+
+    const secondCard = within(fallbackTray).getByTestId("citation-card-2");
+    expect(
+      within(secondCard).getByText(/scheduling & time-off policy/i),
+    ).toBeInTheDocument();
+
+    // Subsequent turn excludes the model-busy error turn from prior history
+    fireEvent.change(input, { target: { value: "What is the dress code?" } });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+    await screen.findByText(/indexed policy documents do not cover/i);
+
+    expect(chatCalls).toHaveLength(2);
+    expect(chatCalls[1].messages).toEqual([
+      { role: "user", content: "What is the dress code?" },
+    ]);
+  });
+
+  it("keeps the Policy Passages tray hidden on non-busy errors even after meta passages arrive", async () => {
+    mockAppFetch([
+      createSseResponse([
+        `event: meta\ndata: ${JSON.stringify({
+          query: "What is the dress code?",
+          citations: [
+            {
+              index: 1,
+              document_id: "01_employee_handbook",
+              document_title: "Employee Handbook",
+              filename: "01_employee_handbook.pdf",
+              section_heading: "4. Dress Code",
+              page_number: 1,
+              text: "Closed-toe non-slip black shoes are required.",
+              score: 0.9,
+            },
+          ],
+        })}\n\n`,
+        `event: error\ndata: ${JSON.stringify({
+          message: "Unable to generate answer: Invalid API key",
+        })}\n\n`,
+      ]),
+    ]);
+
+    render(<App />);
+    await screen.findByText(/api connected/i);
+
+    const input = screen.getByLabelText(/ask a workplace policy question/i);
+    fireEvent.change(input, { target: { value: "What is the dress code?" } });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /invalid api key/i,
+    );
+    expect(
+      screen.queryByRole("region", { name: /relevant policy passages/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: /grounded citations/i }),
+    ).not.toBeInTheDocument();
+  });
 });

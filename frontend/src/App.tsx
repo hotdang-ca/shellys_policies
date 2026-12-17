@@ -305,6 +305,7 @@ export default function App() {
         citations: [],
         status: "retrieving",
         errorMessage: null,
+        errorCode: null,
       },
     ]);
     setScrollTargetTurnId(turnId);
@@ -335,11 +336,12 @@ export default function App() {
                 : current,
             );
           },
-          onError: (message) => {
+          onError: (message, code) => {
             updateCurrentTurn((current) => ({
               ...current,
               status: "error",
               errorMessage: message,
+              errorCode: code ?? null,
             }));
           },
         },
@@ -564,9 +566,25 @@ export default function App() {
                     currentTurn.answer,
                     currentTurn.citations,
                   );
-                  const showCitations =
-                    currentTurn.status === "complete" &&
-                    projected.citations.length > 0;
+                  const trayConfig =
+                    currentTurn.status === "error" &&
+                    currentTurn.errorCode === "model_busy" &&
+                    currentTurn.citations.length > 0
+                      ? {
+                          passages: currentTurn.citations,
+                          heading: `Relevant Policy Passages (${currentTurn.citations.length})`,
+                          subtitle:
+                            "While the model service is busy, expand any card below or open the Policy Document directly to review.",
+                        }
+                      : currentTurn.status === "complete" &&
+                          projected.citations.length > 0
+                        ? {
+                            passages: projected.citations,
+                            heading: `Grounded Citations (${projected.citations.length})`,
+                            subtitle:
+                              "Select an inline Citation or expand a card to inspect the exact Policy Passage.",
+                          }
+                        : null;
                   const highlightedIndexForTurn =
                     highlightedCitation?.turnId === currentTurn.id
                       ? highlightedCitation.index
@@ -654,7 +672,7 @@ export default function App() {
                         )}
                       </article>
 
-                      {showCitations && (
+                      {trayConfig && (
                         <section
                           aria-labelledby={citationsHeadingId}
                           className="rounded-2xl border border-cedar-200 bg-parchment/85 p-5 shadow-xs sm:ml-4"
@@ -664,15 +682,14 @@ export default function App() {
                               id={citationsHeadingId}
                               className="text-sm font-semibold text-cedar-900"
                             >
-                              Grounded Citations ({projected.citations.length})
+                              {trayConfig.heading}
                             </h2>
                             <p className="text-xs text-cedar-500">
-                              Select an inline Citation or expand a card to
-                              inspect the exact Policy Passage.
+                              {trayConfig.subtitle}
                             </p>
                           </div>
                           <div className="mt-3 flex flex-col gap-2.5">
-                            {projected.citations.map((citation) => (
+                            {trayConfig.passages.map((citation) => (
                               <CitationCard
                                 key={citation.index}
                                 idPrefix={currentTurn.id}

@@ -19,11 +19,13 @@ export interface ChatMetaPayload {
   citations: Citation[];
 }
 
+export type ChatErrorCode = "model_busy";
+
 export interface ChatStreamCallbacks {
   onMeta: (meta: ChatMetaPayload) => void;
   onToken: (text: string) => void;
   onDone: () => void;
-  onError: (message: string) => void;
+  onError: (message: string, code?: ChatErrorCode) => void;
 }
 
 export { getPolicyDocumentUrl } from "./policies";
@@ -64,7 +66,10 @@ function dispatchSseBlock(block: string, callbacks: ChatStreamCallbacks): void {
   } else if (eventName === "done") {
     callbacks.onDone();
   } else if (eventName === "error" && isErrorPayload(parsed)) {
-    callbacks.onError(parsed.message);
+    callbacks.onError(
+      parsed.message,
+      parsed.code === "model_busy" ? "model_busy" : undefined,
+    );
   }
 }
 
@@ -84,7 +89,9 @@ function isTokenPayload(value: unknown): value is { text: string } {
   return isRecord(value) && typeof value.text === "string";
 }
 
-function isErrorPayload(value: unknown): value is { message: string } {
+function isErrorPayload(
+  value: unknown,
+): value is { message: string; code?: unknown } {
   return isRecord(value) && typeof value.message === "string";
 }
 

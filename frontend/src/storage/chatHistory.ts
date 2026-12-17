@@ -1,4 +1,4 @@
-import type { Citation } from "../api/chat";
+import type { ChatErrorCode, Citation } from "../api/chat";
 
 export const CHAT_HISTORY_STORAGE_KEY = "shellys-policies:chat-history:v1";
 
@@ -9,6 +9,7 @@ export interface ChatTurn {
   citations: Citation[];
   status: "retrieving" | "streaming" | "complete" | "error";
   errorMessage: string | null;
+  errorCode?: ChatErrorCode | null;
 }
 
 function getStorage(): Storage | null {
@@ -65,6 +66,8 @@ function parsePersistedTurn(value: unknown): ChatTurn | null {
   const citations = value.citations.filter(isCitation);
   const errorMessage =
     typeof value.errorMessage === "string" ? value.errorMessage : null;
+  const errorCode: ChatErrorCode | null =
+    value.errorCode === "model_busy" ? "model_busy" : null;
   const rawStatus = value.status;
 
   if (rawStatus === "error") {
@@ -75,6 +78,7 @@ function parsePersistedTurn(value: unknown): ChatTurn | null {
       citations,
       status: "error",
       errorMessage,
+      errorCode,
     };
   }
 

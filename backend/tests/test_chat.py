@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
+from google.genai import errors as genai_errors
 from qdrant_client import QdrantClient
 
 from app.config import Settings
@@ -562,3 +563,108 @@ def test_chat_system_prompt_instructs_citing_only_directly_supporting_passages(
     prompt_lower = captured_system_prompts[0].lower()
     assert "directly support" in prompt_lower
     assert "tangentially" in prompt_lower
+
+
+def test_chat_returns_friendly_model_busy_error_with_retrieved_passages_on_529_and_503(
+    tmp_path: Path,
+) -> None:
+    write_sample_policy_document(
+        tmp_path / "01_handbook.pdf",
+        """
+        <h1>Employee Handbook</h1>
+        <h2>1. Attendance and Planned Time-Off</h2>
+        <p>Staff must submit a written vacation request at least 14 calendar days in advance.</p>
+        """,
+    )
+    qdrant = QdrantClient(":memory:")
+    settings = Settings(policies_dir=tmp_path)
+    ingest_provider = FakeLLMProvider()
+    assert run_cli([], settings=settings, qdrant_client=qdrant, llm_provider=ingest_provider) == 0
+
+    for status_code, status_name in ((529, "OVERLOADED"), (503, "UNAVAILABLE")):
+        raw_error = genai_errors.ServerError(
+            status_code,
+            {
+                "error": {
+                    "code": status_code,
+                    "message": "The model is currently overloaded.",
+                    "status": status_name,
+                }
+            },
+        )
+
+        def _raise_busy(_sys: str, _usr: str, err: Exception = raw_error) -> list[str]:
+            raise err
+
+        provider = FakeLLMProvider(answer_factory=_raise_busy)
+        app = create_app(settings=settings, qdrant_client=qdrant, llm_provider=provider)
+        client = TestClient(app)
+
+        response = client.post(
+            "/api/chat",
+            json={
+                "messages": [{"role": "user", "content": "How much notice for planned vacation?"}]
+            },
+        )
+        assert response.status_code == 200
+        events = _parse_sse(response.text)
+        assert [name for name, _ in events] == ["meta", "error"]
+        assert len(events[0][1]["citations"]) >= 1
+
+        error_payload = events[1][1]
+        assert error_payload["code"] == "model_busy"
+        assert "busy" in error_payload["message"].lower()
+        assert "{" not in error_payload["message"]
+        assert str(status_code) not in error_payload["message"]
+
+
+def test_chat_falls_back_to_latest_message_when_contextualize_hits_529(
+    tmp_path: Path,
+) -> None:
+    write_sample_policy_document(
+        tmp_path / "01_handbook.pdf",
+        """
+        <h1>Employee Handbook</h1>
+        <h2>1. Attendance and Planned Time-Off</h2>
+        <p>Staff must submit a written vacation request at least 14 calendar days in advance.</p>
+        """,
+    )
+    qdrant = QdrantClient(":memory:")
+    settings = Settings(policies_dir=tmp_path)
+    ingest_provider = FakeLLMProvider()
+    assert run_cli([], settings=settings, qdrant_client=qdrant, llm_provider=ingest_provider) == 0
+
+    busy_error = genai_errors.ServerError(
+        529,
+        {"error": {"code": 529, "message": "Overloaded", "status": "OVERLOADED"}},
+    )
+
+    def _raise_contextualize(_sys: str, _usr: str) -> str:
+        raise busy_error
+
+    def _raise_answer(_sys: str, _usr: str) -> list[str]:
+        raise busy_error
+
+    provider = FakeLLMProvider(
+        contextualize_factory=_raise_contextualize,
+        answer_factory=_raise_answer,
+    )
+    app = create_app(settings=settings, qdrant_client=qdrant, llm_provider=provider)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/chat",
+        json={
+            "messages": [
+                {"role": "user", "content": "Tell me about time off."},
+                {"role": "assistant", "content": "Time off rules are in the handbook [1]."},
+                {"role": "user", "content": "How much notice for planned vacation?"},
+            ]
+        },
+    )
+    assert response.status_code == 200
+    events = _parse_sse(response.text)
+    assert [name for name, _ in events] == ["meta", "error"]
+    assert events[0][1]["query"] == "How much notice for planned vacation?"
+    assert len(events[0][1]["citations"]) >= 1
+    assert events[1][1]["code"] == "model_busy"

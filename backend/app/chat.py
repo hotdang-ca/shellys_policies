@@ -10,7 +10,7 @@ from app.models import (
     ChatTokenEvent,
     Citation,
 )
-from app.providers import LLMProvider, SparseEncoder
+from app.providers import LLMProvider, SparseEncoder, is_model_busy_error
 from app.qdrant_store import PolicyVectorStore
 
 GROUNDED_SYSTEM_PROMPT = (
@@ -46,9 +46,33 @@ NO_PASSAGES_REFUSAL = (
     "with the General Manager or Shift Supervisor."
 )
 
+MODEL_BUSY_WITH_PASSAGES_MESSAGE = (
+    "The policy assistant model service is currently busy. Please try again in a moment — "
+    "in the meantime, you can manually review the relevant Policy Passages and Policy Documents "
+    "below."
+)
+
+MODEL_BUSY_NO_PASSAGES_MESSAGE = (
+    "The policy assistant model service is currently busy. Please try again in a moment."
+)
+
 
 def _format_sse(event: str, payload: dict[str, object]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload)}\n\n"
+
+
+def _format_error_sse(
+    exc: Exception,
+    *,
+    busy_message: str,
+    fallback_prefix: str,
+) -> str:
+    error_event = (
+        ChatErrorEvent(message=busy_message, code="model_busy")
+        if is_model_busy_error(exc)
+        else ChatErrorEvent(message=f"{fallback_prefix}: {exc}")
+    )
+    return _format_sse("error", error_event.model_dump(exclude_none=True))
 
 
 def build_contextualize_prompt(
@@ -107,11 +131,16 @@ class ChatService:
         try:
             if prior_messages:
                 contextualize_prompt = build_contextualize_prompt(prior_messages, latest_message)
-                rewritten = self._llm_provider.contextualize_query(
-                    system_prompt=CONTEXTUALIZE_SYSTEM_PROMPT,
-                    user_prompt=contextualize_prompt,
-                ).strip()
-                search_query = rewritten or latest_message
+                try:
+                    rewritten = self._llm_provider.contextualize_query(
+                        system_prompt=CONTEXTUALIZE_SYSTEM_PROMPT,
+                        user_prompt=contextualize_prompt,
+                    ).strip()
+                    search_query = rewritten or latest_message
+                except Exception as exc:
+                    if not is_model_busy_error(exc):
+                        raise
+                    search_query = latest_message
             else:
                 search_query = latest_message
 
@@ -124,8 +153,11 @@ class ChatService:
                 document_ids=request.document_ids,
             )
         except Exception as exc:
-            error_event = ChatErrorEvent(message=f"Unable to retrieve Policy Passages: {exc}")
-            yield _format_sse("error", error_event.model_dump())
+            yield _format_error_sse(
+                exc,
+                busy_message=MODEL_BUSY_NO_PASSAGES_MESSAGE,
+                fallback_prefix="Unable to retrieve Policy Passages",
+            )
             return
 
         meta_event = ChatMetaEvent(query=search_query, citations=citations)
@@ -146,8 +178,11 @@ class ChatService:
                 if chunk:
                     yield _format_sse("token", ChatTokenEvent(text=chunk).model_dump())
         except Exception as exc:
-            error_event = ChatErrorEvent(message=f"Unable to generate answer: {exc}")
-            yield _format_sse("error", error_event.model_dump())
+            yield _format_error_sse(
+                exc,
+                busy_message=MODEL_BUSY_WITH_PASSAGES_MESSAGE,
+                fallback_prefix="Unable to generate answer",
+            )
             return
 
         yield _format_sse("done", {})

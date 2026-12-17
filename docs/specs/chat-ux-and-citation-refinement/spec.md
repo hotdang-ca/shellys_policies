@@ -9,6 +9,7 @@ When using Shelly's Policies in production, three UX issues make policy lookup h
 1. **Unclear waiting state**: After submitting a question, the assistant card shows only a small muted status label while retrieving **Policy Passages**, and as soon as retrieval finishes, all retrieved cards appear immediately while the answer area sits blank waiting for the first LLM token. Staff cannot tell at a glance whether the assistant is still working, stuck, or finished.
 2. **Visual blending between chat and Citations**: The **Citations** section sits inside the same warm-tinted card as the assistant's answer, separated only by a faint divider, and shares the same muted surface palette as the user's question bubble and page background. As a result, the conversation and supporting **Citations** visually blur together.
 3. **Excessive and irrelevant Citations**: Every retrieved **Policy Passage** (up to 6 per turn) is rendered as a **Citation** even when the assistant only relied on one or two of them—and even when the remaining **Policy Passages** are tangentially related or irrelevant. This contradicts the domain definition of a **Citation** (a reference linking a claim in an assistant response to the supporting **Policy Passage**) and clutters every answer.
+4. **Raw error JSON on model overload (`529` / `503`)**: When the upstream LLM service is temporarily busy or overloaded (for example returning HTTP `529` or `503`), the raw JSON error payload is shown directly in the chat window and the already-retrieved Qdrant **Policy Passages** are hidden—leaving staff with an unreadable error instead of the matching **Policy Documents** they could review immediately.
 
 ## Solution
 
@@ -17,6 +18,7 @@ Refine the chat experience across three coordinated improvements while keeping t
 1. **Unmistakable loading and streaming feedback**: Give each in-flight assistant turn clear, visible phase feedback (*Searching Policy Passages...* → *Drafting grounded answer...* → *Streaming grounded answer...*), an animated phase indicator and skeleton placeholder lines in the answer body until the first token arrives, a subtle live streaming indicator while tokens stream in, matching composer submit-button state, and smooth auto-scrolling to the newly submitted turn.
 2. **Clear three-tier visual hierarchy**: Separate each conversation turn into three visually distinct surfaces within the Shelly's Indigenous Bistro palette—a right-aligned terracotta-tinted user question bubble, an elevated light assistant answer card with a sage left accent border, and a separate recessed **Citations** tray positioned underneath the answer card rather than inside it.
 3. **Cited-only Citations with sequential renumbering**: Keep the **Citations** tray hidden during retrieval and streaming and reveal it cleanly when the turn completes, listing **only** the **Policy Passages** that the assistant actually referenced inline. Progressively remap inline markers and displayed **Citations** sequentially (`[1]`, `[2]`, ...) in order of first appearance so there are never numbering gaps or mid-stream number jumps, paired with a concise prompt rule telling the LLM to cite only **Policy Passages** that directly support a claim.
+4. **Graceful model-busy fallback with retrieved Policy Passages**: Detect upstream model-busy errors (`529` / `503` / overloaded) on the backend, return a clear, friendly message instead of raw JSON, and still surface the Qdrant-retrieved **Policy Passages** and **Policy Document** links in the separate tray below so staff can review the relevant policies manually while the model service recovers.
 
 ## User Stories
 
@@ -56,6 +58,14 @@ Refine the chat experience across three coordinated improvements while keeping t
 26. As a staff member, I want the assistant to cite only **Policy Passages** that directly support its claims and ignore tangentially related **Policy Passages**, so that inline **Citations** stay concise and genuinely relevant.
 27. As a developer maintaining the RAG evaluation harness, I want the backend chat streaming contract to continue returning all retrieved **Policy Passages** in its metadata event, so that automated retrieval hit-rate and citation-accuracy evaluations continue working without breaking changes.
 
+### Model-Busy Fallback (`529` / `503`)
+
+28. As a staff member, I want a clear, plain-language message telling me the model service is temporarily busy when the LLM returns a `529` (or `503` overloaded) error, so that I never see raw JSON error dumps in the chat window.
+29. As a staff member, I want the Qdrant-retrieved **Policy Passages** and **Policy Document** links to still be displayed below the assistant card when the model is busy, so that I can manually review the relevant workplace policies without waiting for the model to recover.
+30. As a staff member, I want the fallback tray to be clearly labeled as **Relevant Policy Passages** (rather than **Grounded Citations**) with a brief prompt explaining that I can review them manually while the model is busy, so that I understand these are search results rather than an AI-synthesized answer.
+31. As a staff member asking a follow-up question when the model is busy during query contextualization, I want the backend to fall back to searching Qdrant with my latest question directly, so that I still receive relevant **Policy Passages** instead of failing before retrieval.
+32. As a staff member, I want a model-busy fallback turn to be excluded from future multi-turn LLM conversation history, so that an error notice does not pollute subsequent questions once the model recovers.
+
 ## Implementation Decisions
 
 - **Preserve the backend SSE contract and hybrid retrieval pipeline**: Hybrid Qdrant retrieval (per ADR-0001) and the `/api/chat` SSE event sequence (`meta` → `token` → `done` / `error`) remain unchanged. Keeping retrieved **Policy Passages** in the `meta` event preserves full compatibility with the CLI RAG evaluation harness (which measures both retrieval hit rate and citation accuracy) and avoids any migration for existing browser chat history.
@@ -77,6 +87,11 @@ Refine the chat experience across three coordinated improvements while keeping t
   - **Policy Assistant answer card**: Elevated light surface (`bg-white/90` or equivalent high-contrast light tone) with a crisp cedar border, subtle shadow, and a sage left accent border so the answer clearly leads the visual hierarchy.
   - **Citations tray**: Rendered as a separate sibling region directly beneath the assistant answer card (outside the answer `<article>`), styled as a recessed warm parchment surface with a cedar border, slight visual offset/indentation, and a clear `Grounded Citations (N)` heading above the **Citation** cards.
 - **Domain terminology alignment**: Use **Policy Document**, **Policy Passage**, and **Citation** consistently across UI copy, accessible labels, and tests, matching the project glossary.
+- **Model-busy error classification and graceful Qdrant fallback**:
+  - Extend the SSE `error` event payload with an optional typed `code` field (for example `"model_busy"`), keeping it backward-compatible with existing clients and tests.
+  - On the backend, classify upstream LLM errors with HTTP status `529` or `503` (or overloaded/unavailable status strings) as `model_busy` and emit a friendly, plain-language message explaining that the model service is temporarily busy and inviting the user to review the retrieved **Policy Passages** below (never forwarding raw JSON payloads).
+  - If query contextualization on a multi-turn follow-up hits a model-busy error before retrieval, fall back to using the latest user message as the search query so Qdrant retrieval still runs.
+  - On the frontend, when a turn fails with `code === "model_busy"` and retrieved **Policy Passages** are present from the `meta` event, display the friendly notice inside the assistant card and render the separate recessed tray underneath labeled `Relevant Policy Passages (N)` with all retrieved **Policy Passages** and their `Open Policy Document` links ready for manual inspection. Non-busy errors continue to hide the tray, and error turns remain excluded from subsequent multi-turn request history.
 
 ## Testing Decisions
 
@@ -88,9 +103,11 @@ Refine the chat experience across three coordinated improvements while keeping t
      - Cited-only filtering when multiple **Policy Passages** are retrieved but only a subset are cited (for example retrieving 4 **Policy Passages** and citing only `[2]` and `[4]`), verifying sequential renumbering to `[1]` and `[2]` both inline and in the tray, and verifying clicking `[1]` expands and highlights the card for originally-retrieved passage `[2]`.
      - Refusal turns with zero inline **Citations** hiding the **Citations** tray.
      - Pre-existing turns restored from browser local storage displaying only cited **Policy Passages** with sequential numbering.
+     - Model-busy (`code: "model_busy"`) error events showing the friendly busy notice (no raw JSON) while rendering the separate `Relevant Policy Passages (N)` tray with expandable cards and **Policy Document** links; non-busy errors continuing to hide the tray.
   2. **Backend HTTP/SSE seam**: Exercise `POST /api/chat` through FastAPI `TestClient` with an in-memory Qdrant client and fake LLM provider (following the existing backend chat test suite). Cover:
      - The grounded system prompt passed to the LLM provider instructs the model to cite only **Policy Passages** that directly support a claim and ignore tangentially related ones.
      - The `/api/chat` SSE event contract (`meta` → `token` → `done`) remains backward-compatible and still emits retrieved **Policy Passages** in `meta`.
+     - When answer streaming raises a `529` (or `503`) overloaded API error, `/api/chat` still emits the Qdrant `meta` event followed by an `error` event with `code: "model_busy"` and a plain-language message (no raw JSON), and multi-turn contextualization falls back to the latest user message when overloaded so Qdrant retrieval still succeeds.
 
 ## Out of Scope
 

@@ -85,5 +85,9 @@ class ChatTokenEvent(BaseModel):
     text: str
 
 
+ChatErrorCode = Literal["model_busy"]
+
+
 class ChatErrorEvent(BaseModel):
     message: str
+    code: ChatErrorCode | None = None

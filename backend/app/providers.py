@@ -200,6 +200,16 @@ def _is_rate_limit_error(exc: Exception) -> bool:
     return exc.code == 429 or status == "RESOURCE_EXHAUSTED"
 
 
+def is_model_busy_error(exc: Exception) -> bool:
+    if isinstance(exc, genai_errors.APIError):
+        status = (exc.status or "").upper()
+        return exc.code in {503, 529} or status in {"OVERLOADED", "UNAVAILABLE"}
+    return getattr(exc, "code", None) in {503, 529} or getattr(exc, "status_code", None) in {
+        503,
+        529,
+    }
+
+
 def _parse_duration_seconds(raw_value: str) -> float | None:
     match = _DURATION_RE.match(raw_value)
     if match is None:
