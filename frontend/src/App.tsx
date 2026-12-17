@@ -22,6 +22,7 @@ import {
   loadChatHistory,
   saveChatHistory,
 } from "./storage/chatHistory";
+import { projectCitedPassages } from "./utils/citations";
 
 function createTurnId(): string {
   if (
@@ -36,6 +37,51 @@ function createTurnId(): string {
 function citationKey(turnId: string, index: number): string {
   return `${turnId}:${index}`;
 }
+
+type ActiveTurnPhase = "retrieving" | "drafting" | "streaming";
+
+function getActiveTurnPhase(turn: ChatTurn): ActiveTurnPhase | null {
+  if (turn.errorMessage) {
+    return null;
+  }
+  if (turn.status === "retrieving") {
+    return "retrieving";
+  }
+  if (turn.status === "streaming") {
+    return turn.answer ? "streaming" : "drafting";
+  }
+  return null;
+}
+
+const TURN_PHASE_UI: Record<
+  ActiveTurnPhase,
+  {
+    badgeLabel: string;
+    buttonLabel: string;
+    badgeClassName: string;
+    dotClassName: string;
+  }
+> = {
+  retrieving: {
+    badgeLabel: "Searching Policy Passages...",
+    buttonLabel: "Searching...",
+    badgeClassName:
+      "border-terracotta-200 bg-terracotta-50 text-terracotta-700",
+    dotClassName: "bg-terracotta-600",
+  },
+  drafting: {
+    badgeLabel: "Drafting grounded answer...",
+    buttonLabel: "Drafting...",
+    badgeClassName: "border-sage-200 bg-sage-50 text-sage-800",
+    dotClassName: "bg-sage-700",
+  },
+  streaming: {
+    badgeLabel: "Streaming grounded answer...",
+    buttonLabel: "Answering...",
+    badgeClassName: "border-sage-200 bg-sage-50 text-sage-800",
+    dotClassName: "bg-sage-700",
+  },
+};
 
 const STARTER_QUESTIONS: readonly string[] = [
   "How many days notice is required for planned vacation?",
@@ -98,11 +144,31 @@ export default function App() {
     turnId: string;
     index: number;
   } | null>(null);
+  const [scrollTargetTurnId, setScrollTargetTurnId] = useState<string | null>(
+    null,
+  );
   const chatAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     saveChatHistory(turns);
   }, [turns]);
+
+  useEffect(() => {
+    if (!scrollTargetTurnId) {
+      return;
+    }
+    const turnElement = document.getElementById(`turn-${scrollTargetTurnId}`);
+    if (turnElement && typeof turnElement.scrollIntoView === "function") {
+      const prefersReducedMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      turnElement.scrollIntoView({
+        behavior: prefersReducedMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+    setScrollTargetTurnId(null);
+  }, [scrollTargetTurnId]);
 
   const loadPolicyDocuments = useCallback(async (signal?: AbortSignal) => {
     setPolicyDocumentsError(null);
@@ -241,6 +307,7 @@ export default function App() {
         errorMessage: null,
       },
     ]);
+    setScrollTargetTurnId(turnId);
     setQuestionInput("");
 
     try {
@@ -307,9 +374,14 @@ export default function App() {
     await submitQuestion(questionInput);
   };
 
-  const isBusy = turns.some(
-    (item) => item.status === "retrieving" || item.status === "streaming",
-  );
+  const activeTurnPhase =
+    turns
+      .map(getActiveTurnPhase)
+      .find((phase): phase is ActiveTurnPhase => phase !== null) ?? null;
+  const isBusy = activeTurnPhase !== null;
+  const submitButtonLabel = activeTurnPhase
+    ? TURN_PHASE_UI[activeTurnPhase].buttonLabel
+    : "Ask";
 
   return (
     <div className="min-h-screen bg-cream text-cedar-950 flex flex-col">
@@ -488,24 +560,33 @@ export default function App() {
                 </div>
 
                 {turns.map((currentTurn) => {
-                  const hasReferencedCitation = currentTurn.citations.some(
-                    (citation) =>
-                      currentTurn.answer.includes(`[${citation.index}]`),
+                  const projected = projectCitedPassages(
+                    currentTurn.answer,
+                    currentTurn.citations,
                   );
                   const showCitations =
-                    currentTurn.citations.length > 0 &&
-                    (currentTurn.status !== "complete" ||
-                      hasReferencedCitation);
+                    currentTurn.status === "complete" &&
+                    projected.citations.length > 0;
                   const highlightedIndexForTurn =
                     highlightedCitation?.turnId === currentTurn.id
                       ? highlightedCitation.index
                       : null;
                   const citationsHeadingId = `${currentTurn.id}-citations-heading`;
 
+                  const phase = getActiveTurnPhase(currentTurn);
+                  const phaseUi = phase ? TURN_PHASE_UI[phase] : null;
+                  const isAwaitingFirstToken =
+                    phase === "retrieving" || phase === "drafting";
+                  const isStreamingTokens = phase === "streaming";
+
                   return (
-                    <div key={currentTurn.id} className="flex flex-col gap-4">
-                      <div className="self-end rounded-2xl border border-cedar-200 bg-parchment px-5 py-3.5 text-base text-cedar-950 shadow-xs sm:max-w-2xl">
-                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-cedar-500">
+                    <div
+                      key={currentTurn.id}
+                      id={`turn-${currentTurn.id}`}
+                      className="flex flex-col gap-4"
+                    >
+                      <div className="self-end rounded-2xl border border-terracotta-200 bg-terracotta-50/70 px-5 py-3.5 text-base text-cedar-950 shadow-xs sm:max-w-2xl">
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-terracotta-700">
                           Your Question
                         </p>
                         <p className="mt-1">{currentTurn.question}</p>
@@ -513,20 +594,22 @@ export default function App() {
 
                       <article
                         aria-live="polite"
-                        className="rounded-2xl border border-linen bg-parchment/50 p-6 shadow-xs"
+                        aria-busy={phase !== null}
+                        className="rounded-2xl border border-cedar-200 border-l-4 border-l-sage-700 bg-white/90 p-6 shadow-sm"
                       >
-                        <div className="flex items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sage-700">
                             Policy Assistant
                           </p>
-                          {currentTurn.status === "retrieving" && (
-                            <span className="text-xs font-medium text-cedar-500">
-                              Searching Policy Passages...
-                            </span>
-                          )}
-                          {currentTurn.status === "streaming" && (
-                            <span className="text-xs font-medium text-sage-700">
-                              Streaming grounded answer...
+                          {phaseUi && (
+                            <span
+                              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${phaseUi.badgeClassName}`}
+                            >
+                              <span
+                                className={`h-2 w-2 rounded-full motion-safe:animate-pulse ${phaseUi.dotClassName}`}
+                                aria-hidden="true"
+                              />
+                              {phaseUi.badgeLabel}
                             </span>
                           )}
                         </div>
@@ -540,59 +623,78 @@ export default function App() {
                           </div>
                         )}
 
+                        {isAwaitingFirstToken && (
+                          <output
+                            aria-label="Waiting for policy answer"
+                            className="mt-4 block space-y-2.5"
+                          >
+                            <div className="h-3.5 w-11/12 rounded-full bg-linen/90 motion-safe:animate-pulse" />
+                            <div className="h-3.5 w-4/5 rounded-full bg-linen/80 motion-safe:animate-pulse" />
+                            <div className="h-3.5 w-2/3 rounded-full bg-linen/70 motion-safe:animate-pulse" />
+                          </output>
+                        )}
+
                         {currentTurn.answer && (
                           <div className="mt-3">
                             <CitationText
-                              text={currentTurn.answer}
-                              citations={currentTurn.citations}
+                              text={projected.answer}
+                              citations={projected.citations}
                               highlightedCitationIndex={highlightedIndexForTurn}
                               onSelectCitation={(index) =>
                                 handleSelectCitation(currentTurn.id, index)
                               }
                             />
+                            {isStreamingTokens && (
+                              <span
+                                aria-hidden="true"
+                                className="mt-2 inline-block h-4 w-2 rounded-xs bg-sage-700/70 align-middle motion-safe:animate-pulse"
+                              />
+                            )}
                           </div>
                         )}
+                      </article>
 
-                        {showCitations && (
-                          <section
-                            aria-labelledby={citationsHeadingId}
-                            className="mt-6 border-t border-linen pt-5"
-                          >
+                      {showCitations && (
+                        <section
+                          aria-labelledby={citationsHeadingId}
+                          className="rounded-2xl border border-cedar-200 bg-parchment/85 p-5 shadow-xs sm:ml-4"
+                        >
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
                             <h2
                               id={citationsHeadingId}
                               className="text-sm font-semibold text-cedar-900"
                             >
-                              Citations ({currentTurn.citations.length})
+                              Grounded Citations ({projected.citations.length})
                             </h2>
-                            <p className="mt-1 text-xs text-cedar-500">
-                              Select an inline Citation marker or expand any
-                              card below to inspect the exact Policy Passage.
+                            <p className="text-xs text-cedar-500">
+                              Select an inline Citation or expand a card to
+                              inspect the exact Policy Passage.
                             </p>
-                            <div className="mt-3 flex flex-col gap-2.5">
-                              {currentTurn.citations.map((citation) => (
-                                <CitationCard
-                                  key={citation.index}
-                                  idPrefix={currentTurn.id}
-                                  citation={citation}
-                                  isExpanded={expandedCitations.has(
-                                    citationKey(currentTurn.id, citation.index),
-                                  )}
-                                  isHighlighted={
-                                    highlightedIndexForTurn === citation.index
-                                  }
-                                  onToggle={(index, nextOpen) =>
-                                    handleToggleCitation(
-                                      currentTurn.id,
-                                      index,
-                                      nextOpen,
-                                    )
-                                  }
-                                />
-                              ))}
-                            </div>
-                          </section>
-                        )}
-                      </article>
+                          </div>
+                          <div className="mt-3 flex flex-col gap-2.5">
+                            {projected.citations.map((citation) => (
+                              <CitationCard
+                                key={citation.index}
+                                idPrefix={currentTurn.id}
+                                citation={citation}
+                                isExpanded={expandedCitations.has(
+                                  citationKey(currentTurn.id, citation.index),
+                                )}
+                                isHighlighted={
+                                  highlightedIndexForTurn === citation.index
+                                }
+                                onToggle={(index, nextOpen) =>
+                                  handleToggleCitation(
+                                    currentTurn.id,
+                                    index,
+                                    nextOpen,
+                                  )
+                                }
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      )}
                     </div>
                   );
                 })}
@@ -632,7 +734,7 @@ export default function App() {
                   disabled={isBusy || !questionInput.trim()}
                   className="rounded-xl bg-terracotta-600 px-6 py-3 text-sm font-semibold text-cream transition hover:bg-terracotta-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {isBusy ? "Searching..." : "Ask"}
+                  {submitButtonLabel}
                 </button>
               </div>
             </form>

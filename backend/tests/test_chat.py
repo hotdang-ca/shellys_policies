@@ -522,3 +522,43 @@ def test_chat_filters_retrieved_policy_passages_by_selected_document_ids(
     assert unmatched_events[0][1]["citations"] == []
     tokens = "".join(payload["text"] for name, payload in unmatched_events if name == "token")
     assert "do not cover" in tokens.lower()
+
+
+def test_chat_system_prompt_instructs_citing_only_directly_supporting_passages(
+    tmp_path: Path,
+) -> None:
+    write_sample_policy_document(
+        tmp_path / "01_handbook.pdf",
+        """
+        <h1>Employee Handbook</h1>
+        <h2>1. Attendance and Planned Time-Off</h2>
+        <p>Staff must submit a written vacation request at least 14 calendar days in advance.</p>
+        """,
+    )
+    qdrant = QdrantClient(":memory:")
+    settings = Settings(policies_dir=tmp_path)
+    captured_system_prompts: list[str] = []
+
+    def _capture_answer(system_prompt: str, _user_prompt: str) -> list[str]:
+        captured_system_prompts.append(system_prompt)
+        return ["Vacation requests require 14 calendar days notice [1]."]
+
+    provider = FakeLLMProvider(answer_factory=_capture_answer)
+    assert run_cli([], settings=settings, qdrant_client=qdrant, llm_provider=provider) == 0
+
+    app = create_app(settings=settings, qdrant_client=qdrant, llm_provider=provider)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/chat",
+        json={"messages": [{"role": "user", "content": "How much notice for planned vacation?"}]},
+    )
+    assert response.status_code == 200
+    events = _parse_sse(response.text)
+    assert [name for name, _ in events] == ["meta", "token", "done"]
+    assert len(events[0][1]["citations"]) >= 1
+
+    assert len(captured_system_prompts) == 1
+    prompt_lower = captured_system_prompts[0].lower()
+    assert "directly support" in prompt_lower
+    assert "tangentially" in prompt_lower

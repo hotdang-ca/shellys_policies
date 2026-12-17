@@ -4,13 +4,13 @@
 
 **Blocked by:** 02: Three-tier visual separation for chat turns and Citations tray
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The backend grounded system prompt instructs the model to attach inline **Citations** only for **Policy Passages** that directly support a factual claim and ignore tangentially related **Policy Passages**.
-- [ ] The `/api/chat` SSE contract (`meta` → `token` → `done`) remains backward-compatible, continuing to return retrieved **Policy Passages** in `meta` so the RAG evaluation harness works without changes.
-- [ ] While a turn is retrieving or streaming, the **Citations** tray stays hidden; it appears only when the turn finishes (`complete`) and at least one **Policy Passage** was referenced inline.
-- [ ] Displayed **Citations** include only **Policy Passages** actually referenced in the assistant's answer; unreferenced retrieved **Policy Passages** are excluded.
-- [ ] Inline **Citation** markers and displayed **Citation** cards are renumbered sequentially (`[1]`, `[2]`, ...) in order of first appearance (progressively during streaming so numbers never flicker on completion), and clicking a remapped inline marker highlights and expands the exact matching **Citation** card.
-- [ ] Refusal turns with zero inline **Citations** hide the **Citations** tray completely.
-- [ ] Pre-existing conversation turns restored from browser local storage automatically display only cited **Policy Passages** with sequential numbering.
-- [ ] Backend HTTP/SSE tests verify the updated system prompt instruction and SSE compatibility; top-level frontend UI tests verify tray deferral during streaming, cited-only filtering, sequential renumbering, inline-to-card clicking, refusals, and restored local-storage turns.
+- [x] The backend grounded system prompt instructs the model to attach inline **Citations** only for **Policy Passages** that directly support a factual claim and ignore tangentially related **Policy Passages**.
+- [x] The `/api/chat` SSE contract (`meta` → `token` → `done`) remains backward-compatible, continuing to return retrieved **Policy Passages** in `meta` so the RAG evaluation harness works without changes.
+- [x] While a turn is retrieving or streaming, the **Citations** tray stays hidden; it appears only when the turn finishes (`complete`) and at least one **Policy Passage** was referenced inline.
+- [x] Displayed **Citations** include only **Policy Passages** actually referenced in the assistant's answer; unreferenced retrieved **Policy Passages** are excluded.
+- [x] Inline **Citation** markers and displayed **Citation** cards are renumbered sequentially (`[1]`, `[2]`, ...) in order of first appearance (progressively during streaming so numbers never flicker on completion), and clicking a remapped inline marker highlights and expands the exact matching **Citation** card.
+- [x] Refusal turns with zero inline **Citations** hide the **Citations** tray completely.
+- [x] Pre-existing conversation turns restored from browser local storage automatically display only cited **Policy Passages** with sequential numbering.
+- [x] Backend HTTP/SSE tests verify the updated system prompt instruction and SSE compatibility; top-level frontend UI tests verify tray deferral during streaming, cited-only filtering, sequential renumbering, inline-to-card clicking, refusals, and restored local-storage turns.

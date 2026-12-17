@@ -19,6 +19,33 @@ function createSseResponse(chunks: string[]): Response {
   });
 }
 
+function createControllableSseResponse(): {
+  response: Response;
+  push: (chunk: string) => void;
+  close: () => void;
+} {
+  const encoder = new TextEncoder();
+  let streamController: ReadableStreamDefaultController<Uint8Array> | null =
+    null;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamController = controller;
+    },
+  });
+  return {
+    response: new Response(stream, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    }),
+    push(chunk: string) {
+      streamController?.enqueue(encoder.encode(chunk));
+    },
+    close() {
+      streamController?.close();
+    },
+  };
+}
+
 function mockHealthyStatusResponse(): Response {
   return new Response(
     JSON.stringify({
@@ -256,6 +283,9 @@ describe("Grounded policy chat", () => {
       await screen.findByText(/indexed policy documents do not cover/i),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("citation-card-1")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: /grounded citations/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("displays a friendly error message when the chat stream emits an error event", async () => {
@@ -656,5 +686,362 @@ describe("Grounded policy chat", () => {
     expect(alert).toHaveTextContent(
       /unable to load policy documents for filtering/i,
     );
+  });
+
+  it("shows distinct loading phases, skeleton placeholders, and streaming feedback until completion", async () => {
+    const controllable = createControllableSseResponse();
+    mockAppFetch([controllable.response]);
+
+    render(<App />);
+    await screen.findByText(/api connected/i);
+
+    const input = screen.getByLabelText(/ask a workplace policy question/i);
+    fireEvent.change(input, {
+      target: { value: "What is the vacation notice policy?" },
+    });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+    // Phase 1: Retrieving Policy Passages
+    expect(
+      await screen.findByText(/searching policy passages/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("status", { name: /waiting for policy answer/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /searching\.\.\./i }),
+    ).toBeDisabled();
+
+    // Phase 2: Meta received, waiting for first token (Drafting)
+    controllable.push(
+      `event: meta\ndata: ${JSON.stringify({
+        query: "What is the vacation notice policy?",
+        citations: [
+          {
+            index: 1,
+            document_id: "01_employee_handbook",
+            document_title: "Employee Handbook",
+            filename: "01_employee_handbook.pdf",
+            section_heading: "3. Attendance",
+            page_number: 2,
+            text: "Submit written requests 14 calendar days in advance.",
+            score: 0.9,
+          },
+        ],
+      })}\n\n`,
+    );
+
+    expect(
+      await screen.findByText(/drafting grounded answer/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("status", { name: /waiting for policy answer/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /drafting\.\.\./i }),
+    ).toBeDisabled();
+
+    // Phase 3: First token arrives (Streaming)
+    controllable.push(
+      `event: token\ndata: ${JSON.stringify({
+        text: "Vacation requests require 14 calendar days notice [1].",
+      })}\n\n`,
+    );
+
+    expect(
+      await screen.findByText(
+        /vacation requests require 14 calendar days notice/i,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("status", { name: /waiting for policy answer/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/streaming grounded answer/i)).toBeInTheDocument();
+
+    // Phase 4: Complete
+    controllable.push("event: done\ndata: {}\n\n");
+    controllable.close();
+
+    await screen.findByRole("button", { name: /^ask$/i });
+    expect(
+      screen.queryByText(/streaming grounded answer/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("status", { name: /waiting for policy answer/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("clears the loading placeholder cleanly when an error occurs during retrieval", async () => {
+    const controllable = createControllableSseResponse();
+    mockAppFetch([controllable.response]);
+
+    render(<App />);
+    await screen.findByText(/api connected/i);
+
+    const input = screen.getByLabelText(/ask a workplace policy question/i);
+    fireEvent.change(input, {
+      target: { value: "What is the dress code?" },
+    });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+    expect(
+      await screen.findByRole("status", { name: /waiting for policy answer/i }),
+    ).toBeInTheDocument();
+
+    controllable.push(
+      `event: error\ndata: ${JSON.stringify({
+        message: "Unable to retrieve Policy Passages: Qdrant timeout",
+      })}\n\n`,
+    );
+    controllable.close();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /unable to retrieve policy passages/i,
+    );
+    expect(
+      screen.queryByRole("status", { name: /waiting for policy answer/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders Grounded Citations in a separate region outside the assistant answer card", async () => {
+    mockAppFetch([
+      createSseResponse([
+        `event: meta\ndata: ${JSON.stringify({
+          query: "When do staff qualify for a shift meal?",
+          citations: [
+            {
+              index: 1,
+              document_id: "01_employee_handbook",
+              document_title: "Employee Handbook",
+              filename: "01_employee_handbook.pdf",
+              section_heading: "5. Staff Meals",
+              page_number: 3,
+              text: "Team members working a shift of 5 hours or longer receive one complimentary meal.",
+              score: 0.93,
+            },
+          ],
+        })}\n\n`,
+        `event: token\ndata: ${JSON.stringify({
+          text: "Staff working 5 hours or longer receive one complimentary meal [1].",
+        })}\n\n`,
+        "event: done\ndata: {}\n\n",
+      ]),
+    ]);
+
+    render(<App />);
+    await screen.findByText(/api connected/i);
+
+    const input = screen.getByLabelText(/ask a workplace policy question/i);
+    fireEvent.change(input, {
+      target: { value: "When do staff qualify for a shift meal?" },
+    });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+    expect(
+      await screen.findByText(/staff working 5 hours or longer/i),
+    ).toBeInTheDocument();
+
+    const answerCard = screen.getByRole("article");
+    const citationsTray = screen.getByRole("region", {
+      name: /grounded citations \(1\)/i,
+    });
+    expect(answerCard.contains(citationsTray)).toBe(false);
+
+    fireEvent.click(
+      within(answerCard).getByRole("button", { name: /view citation 1/i }),
+    );
+    const citationCard = within(citationsTray).getByTestId("citation-card-1");
+    expect(citationCard).toHaveAttribute("open");
+    expect(citationCard).toHaveAttribute("data-highlighted", "true");
+  });
+
+  it("defers the Citations tray until completion, shows only cited Policy Passages, and renumbers them sequentially", async () => {
+    const controllable = createControllableSseResponse();
+    mockAppFetch([controllable.response]);
+
+    render(<App />);
+    await screen.findByText(/api connected/i);
+
+    const input = screen.getByLabelText(/ask a workplace policy question/i);
+    fireEvent.change(input, {
+      target: { value: "What are the opening checklist and shift meal rules?" },
+    });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+    controllable.push(
+      `event: meta\ndata: ${JSON.stringify({
+        query: "What are the opening checklist and shift meal rules?",
+        citations: [
+          {
+            index: 1,
+            document_id: "01_employee_handbook",
+            document_title: "Employee Handbook",
+            filename: "01_employee_handbook.pdf",
+            section_heading: "1. Dress Code",
+            page_number: 1,
+            text: "Closed-toe non-slip black shoes are required.",
+            score: 0.72,
+          },
+          {
+            index: 2,
+            document_id: "01_employee_handbook",
+            document_title: "Employee Handbook",
+            filename: "01_employee_handbook.pdf",
+            section_heading: "5. Staff Meals",
+            page_number: 3,
+            text: "Shifts of 5 hours or longer include one complimentary meal.",
+            score: 0.85,
+          },
+          {
+            index: 3,
+            document_id: "04_opening_closing",
+            document_title: "Opening & Closing Procedures",
+            filename: "04_opening_closing.pdf",
+            section_heading: "1. Morning Opening",
+            page_number: 1,
+            text: "Unlock the back service door and log refrigerator temperatures by 8:30 AM.",
+            score: 0.91,
+          },
+          {
+            index: 4,
+            document_id: "03_food_safety",
+            document_title: "Food Safety Standards",
+            filename: "03_food_safety.pdf",
+            section_heading: "4. Allergens",
+            page_number: 2,
+            text: "Use dedicated purple cutting boards for allergen-free prep.",
+            score: 0.61,
+          },
+        ],
+      })}\n\n`,
+    );
+
+    await screen.findByText(/drafting grounded answer/i);
+    expect(
+      screen.queryByRole("region", { name: /grounded citations/i }),
+    ).not.toBeInTheDocument();
+
+    // First token cites passage [3] -> progressively remapped to [1] while tray remains hidden
+    controllable.push(
+      `event: token\ndata: ${JSON.stringify({
+        text: "Log refrigerator temperatures by 8:30 AM [3]. ",
+      })}\n\n`,
+    );
+
+    expect(
+      await screen.findByText(/log refrigerator temperatures by 8:30 am/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /view citation 1/i }),
+    ).toHaveTextContent("[1]");
+    expect(
+      screen.queryByRole("region", { name: /grounded citations/i }),
+    ).not.toBeInTheDocument();
+
+    // Second token cites passage [2] -> remapped to [2], then complete
+    controllable.push(
+      `event: token\ndata: ${JSON.stringify({
+        text: "Shifts of 5+ hours include one complimentary meal [2].",
+      })}\n\n`,
+    );
+    controllable.push("event: done\ndata: {}\n\n");
+    controllable.close();
+
+    const citationsTray = await screen.findByRole("region", {
+      name: /grounded citations \(2\)/i,
+    });
+    expect(
+      within(citationsTray).queryByText(/dress code/i),
+    ).not.toBeInTheDocument();
+    expect(
+      within(citationsTray).queryByText(/allergens/i),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /view citation 1/i }));
+    const firstCard = within(citationsTray).getByTestId("citation-card-1");
+    expect(firstCard).toHaveAttribute("open");
+    expect(firstCard).toHaveAttribute("data-highlighted", "true");
+    expect(
+      within(firstCard).getByText(/opening & closing procedures/i),
+    ).toBeInTheDocument();
+    expect(
+      within(firstCard).getByText(/unlock the back service door/i),
+    ).toBeInTheDocument();
+
+    const secondCard = within(citationsTray).getByTestId("citation-card-2");
+    expect(within(secondCard).getByText(/staff meals/i)).toBeInTheDocument();
+    expect(
+      within(citationsTray).queryByTestId("citation-card-3"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("filters and sequentially renumbers Citations on pre-existing turns restored from localStorage", async () => {
+    window.localStorage.setItem(
+      "shellys-policies:chat-history:v1",
+      JSON.stringify([
+        {
+          id: "legacy-turn-1",
+          question: "When must refrigerator temperatures be logged?",
+          answer:
+            "Refrigerator temperatures must be logged by 8:30 AM before service [3].",
+          status: "complete",
+          errorMessage: null,
+          citations: [
+            {
+              index: 1,
+              document_id: "01_employee_handbook",
+              document_title: "Employee Handbook",
+              filename: "01_employee_handbook.pdf",
+              section_heading: "1. Dress Code",
+              page_number: 1,
+              text: "Closed-toe non-slip black shoes are required.",
+              score: 0.5,
+            },
+            {
+              index: 2,
+              document_id: "01_employee_handbook",
+              document_title: "Employee Handbook",
+              filename: "01_employee_handbook.pdf",
+              section_heading: "5. Staff Meals",
+              page_number: 3,
+              text: "Shifts of 5 hours or longer include one complimentary meal.",
+              score: 0.6,
+            },
+            {
+              index: 3,
+              document_id: "04_opening_closing",
+              document_title: "Opening & Closing Procedures",
+              filename: "04_opening_closing.pdf",
+              section_heading: "1. Morning Opening",
+              page_number: 1,
+              text: "Log refrigerator temperatures by 8:30 AM before service.",
+              score: 0.92,
+            },
+          ],
+        },
+      ]),
+    );
+
+    mockAppFetch([]);
+    render(<App />);
+    await screen.findByText(/api connected/i);
+
+    const citationsTray = screen.getByRole("region", {
+      name: /grounded citations \(1\)/i,
+    });
+    expect(
+      screen.getByRole("button", { name: /view citation 1/i }),
+    ).toHaveTextContent("[1]");
+    expect(
+      screen.queryByRole("button", { name: /view citation 3/i }),
+    ).not.toBeInTheDocument();
+
+    const firstCard = within(citationsTray).getByTestId("citation-card-1");
+    expect(
+      within(firstCard).getByText(/opening & closing procedures/i),
+    ).toBeInTheDocument();
+    expect(
+      within(citationsTray).queryByText(/dress code/i),
+    ).not.toBeInTheDocument();
   });
 });
